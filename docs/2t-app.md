@@ -77,10 +77,10 @@ Raw Input (Light / Heavy / Varied key presses) ───────────
   | Rule  | Hue                    | Saturation | Brightness |
   | ----- | ---------------------- | ---------- | ---------- |
   | Red   | below 20° or above 330° | over 0.15  | over 0.45  |
-  | Cyan  | 165°–205°              | over 0.07  | over 0.45  |
+  | Cyan  | 150°–210°              | over 0.04  | over 0.45  |
   | Grey  | any                    | under 0.15 | over 0.45  |
 
-  On the reference screenshots (also resized to 1080p and 4K) lit slots scored 75–82% prompt color, unlit slots 0% prompt color and 74–84% grey. The saturation floors are far below the lit colors on purpose: the lit cyan is pale (half its pixels are under 0.19 saturation), and a live capture can come out paler than a screenshot. With saturation halved, both lit slots still score 58–73%; unlit slots still score 0% (their grey is almost all under 0.08 saturation, with the wrong hue). A settings file holding the old default thresholds (red 0.22, cyan 0.12) moves to the new defaults on load; hand-tuned thresholds are kept.
+  The lit cyan glow pulses and is much paler live than in the reference screenshots: a live screenshot (`apps/2t/debug.png`) measured hue 165–180° (median 172°) and saturation 0.06–0.17 (median 0.125), against about 185° and 0.19–0.25 in the references. Unlit grey stays at or under 0.04 saturation for 90% of its pixels and is never cyan-hued. With these rules lit slots score about 75–80% (live cyan 75%, and still 65% with its saturation halved), unlit slots 0% prompt color and 74–84% grey. A settings file holding earlier default thresholds moves to the current defaults on load; hand-tuned thresholds are kept.
 - `SlotFilter` turns shares into a state: **lit** at ≥ 30% prompt color (staying lit down to 15%), **unlit** at ≥ 50% grey, otherwise **unknown**. Lit is accepted on the first frame, because a buffered Varied Combo can light its slot for only a frame or two; unlit and unknown must hold for 2 frames.
 - **Unknown never counts as dark.** It is what a menu, the map, a cutscene or the death screen look like. It pauses tracking, hides the cue and blocks Mode 2.
 - Windowed mode: Windows Graphics Capture frames include the title bar and borders, so the boxes are offset by where the client area sits in the frame (`DWMWA_EXTENDED_FRAME_BOUNDS` vs `ClientToScreen`; (2, 45) px in the reference screenshots, (0, 0) in Fullscreen).
@@ -101,12 +101,14 @@ Raw Input (Light / Heavy / Varied key presses) ───────────
 | Mode                      | What it does                                                                 |
 | ------------------------- | ---------------------------------------------------------------------------- |
 | Mode 1: advisory (default) | Shows the cue only                                                           |
-| Mode 2: on my key         | When the player presses the Varied key (Mouse 4 by default), presses the suggested attack |
+| Mode 2: on my key         | When the player presses the Varied key (Mouse 4 by default), presses the suggested attack. A press made up to 1 s before the prompt lights waits for it, since players press during the trigger skill |
 | Mode 2: instant           | Presses the suggested attack once a prompt has shown for 2 frames, and again every 300 ms while that prompt stays lit (up to 4 presses) |
 
 Mode 2 guards: off every time the app starts; can only be switched on after ticking **Allow Mode 2** in Settings, next to the Terms of Use warning (§9) (no confirmation dialog: a modal box opened from a hotkey can hide behind the fullscreen game); only while the game is in front (checked again right before each press, so an alt-tab can't redirect it), detection is on and both slots read normally; skipped while the player holds Light or Heavy; Instant starts from a prompt's second frame so a one-frame misread can't press, and its retries only happen while the slot still reads lit, where the button casts the Varied Combo rather than a plain attack; every press is logged to `input-log.txt`; the mode indicator stays on screen.
 
-Why Instant retries: the game drops presses made during the trigger skill's animation, and the prompt usually lights before that animation ends. A single press would often be lost. It uses plain `SendInput` and never tries to hide from the anti-cheat. The owner turns Mode 2 off before Arena; the app has no Arena detection, by the owner's choice.
+Why Instant retries: the game drops presses made during the trigger skill's animation, and the prompt usually lights before that animation ends. A single press would often be lost.
+
+**A lone lit slot settles for 250 ms.** While a prompt fades in or out, the saturated red crosses the threshold a few frames before or after the pale cyan, so a normal prompt briefly looks like Lethal's single lit slot and the cue and ring would jump to it. For the first 250 ms of a single lit slot the app keeps the previous pick if its slot is still lit, otherwise suggests nothing, and Mode 2 doesn't press (a Varied key press waits). In Lethal this only delays the suggestion by 250 ms. It uses plain `SendInput` and never tries to hide from the anti-cheat. The owner turns Mode 2 off before Arena; the app has no Arena detection, by the owner's choice.
 
 ---
 

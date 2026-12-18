@@ -44,7 +44,8 @@ public static class SettingsStore
     // was saved, not tuned, and moves to the current defaults; hand-tuned values are kept.
     private static readonly DetectionThresholds[] RetiredDefaultThresholds =
     [
-        new() { RedMinSaturation = 0.22, CyanMinSaturation = 0.12 },
+        new() { RedMinSaturation = 0.22, CyanMinSaturation = 0.12, CyanMinHue = 165, CyanMaxHue = 205 },
+        new() { CyanMinSaturation = 0.07, CyanMinHue = 165, CyanMaxHue = 205 },
     ];
 
     // A hand-edited file can set a section to null; fall back to that section's defaults instead of crashing later.

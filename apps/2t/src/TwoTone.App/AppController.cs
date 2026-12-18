@@ -293,7 +293,8 @@ internal sealed class AppController : IDisposable
             return;
         }
 
-        if (_hotkeys?.Handle(binding) == true) return;
+        // While Settings has focus, a hotkey press is meant for its hotkey boxes (rebinding), not the action.
+        if (_settingsWindow is not { IsActive: true } && _hotkeys?.Handle(binding) == true) return;
 
         if (binding == _settings.Inputs.Light) _tracker.OnPress(Combo.Red, Now);
         else if (binding == _settings.Inputs.Heavy) _tracker.OnPress(Combo.Cyan, Now);
@@ -499,17 +500,9 @@ internal sealed class AppController : IDisposable
             return;
         }
 
-        // Paused while the window is open, so pressing a hotkey in its box rebinds it instead of firing it.
-        _hotkeys?.UnregisterAll();
-
         _settingsWindow = new SettingsWindow(_settings);
         _settingsWindow.Saved += ApplySettings;
-        _settingsWindow.Closed += (_, _) =>
-        {
-            _settingsWindow = null;
-            RegisterHotkeys();
-            if (_hotkeyProblem is not null) _tray.ShowBalloon("TwoTone hotkeys", _hotkeyProblem);
-        };
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
     }
@@ -529,6 +522,9 @@ internal sealed class AppController : IDisposable
         _heavyFilter.Thresholds = updated.Detection;
         _capture.Thresholds = updated.Detection;
         SetRecorder(updated.DebugRecorder);
+
+        RegisterHotkeys();
+        if (_hotkeyProblem is not null) _tray.ShowBalloon("TwoTone hotkeys", _hotkeyProblem);
 
         bool captureChanged = previous.CaptureMethod != updated.CaptureMethod || previous.Layout != updated.Layout ||
             previous.CaptureFps != updated.CaptureFps || previous.ProcessName != updated.ProcessName;

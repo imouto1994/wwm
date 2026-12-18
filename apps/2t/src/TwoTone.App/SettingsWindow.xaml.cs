@@ -12,14 +12,14 @@ using InputDevice = TwoTone.Core.Settings.InputDevice;
 namespace TwoTone.App;
 
 /// <summary>
-/// Edits a copy of the settings and hands the result to <see cref="Saved"/>. Thresholds and slot coordinates are only
-/// in the JSON file, since they shouldn't need changing unless a game patch moves the HUD.
+/// Edits a copy of the settings and hands the result to <see cref="Saved"/>, staying open after a save. Thresholds and
+/// slot coordinates are only in the JSON file, since they shouldn't need changing unless a game patch moves the HUD.
 /// </summary>
 internal partial class SettingsWindow : Window
 {
     private const int EscapeKey = 0x1B;
 
-    private readonly AppSettings _original;
+    private AppSettings _original;
     private InputBinding _light;
     private InputBinding _heavy;
     private InputBinding _varied;
@@ -130,6 +130,7 @@ internal partial class SettingsWindow : Window
         {
             ErrorText.Text = error;
             ErrorText.Visibility = Visibility.Visible;
+            SavedText.Visibility = Visibility.Collapsed;
             return;
         }
 
@@ -162,7 +163,12 @@ internal partial class SettingsWindow : Window
         };
 
         Saved?.Invoke(updated);
-        Close();
+
+        // The window stays open, so the next save must build on this one (fields with no control are carried over).
+        _original = updated;
+        ErrorText.Visibility = Visibility.Collapsed;
+        SavedText.Text = $"Saved at {DateTime.Now:HH:mm:ss}";
+        SavedText.Visibility = Visibility.Visible;
     }
 
     private string? Validate()
@@ -180,7 +186,7 @@ internal partial class SettingsWindow : Window
         return null;
     }
 
-    private void OnCancel(object sender, RoutedEventArgs e) => Close();
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
 
     private void OnOpenFolder(object sender, RoutedEventArgs e)
     {

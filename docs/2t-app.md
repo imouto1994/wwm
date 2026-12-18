@@ -119,7 +119,7 @@ Why Instant retries: the game drops presses made during the trigger skill's anim
   - A **status line** (top left) for problems: unsupported aspect ratio, capture failure.
   - Debug: the two **detection boxes** with their state and shares.
 - **Tray icon**: status tooltip, detection toggle, mode switch, settings, data folder, quit.
-- **Settings window**: buff window (5 / 8 s), chain starter, Light / Heavy / Varied key bindings (captured by pressing them, mouse side buttons included), hotkeys, Allow Mode 2 (with the Terms of Use warning), mode indicator, cue position and size, ring, detection boxes, capture method, debug recorder. Thresholds and slot coordinates are only in the JSON file.
+- **Settings window** (stays open after Save, which applies the changes at once): buff window (5 / 8 s), chain starter, Light / Heavy / Varied key bindings (captured by pressing them, mouse side buttons included), hotkeys, Allow Mode 2 (with the Terms of Use warning), mode indicator, cue position and size, ring, detection boxes, capture method, debug recorder. Thresholds and slot coordinates are only in the JSON file.
 
 ### 4.1 Hotkeys (rebindable)
 
@@ -129,7 +129,7 @@ Why Instant retries: the game drops presses made during the trigger skill's anim
 | F8  | Cycle Mode 1 → Mode 2: on my key → Mode 2: instant |
 | F9  | Stop everything (detection off, Mode 1)            |
 
-Hotkeys are matched against Raw Input key presses, not registered with `RegisterHotKey`: those don't fire while the game is in front, because a game can opt out of them (`RIDEV_NOHOTKEYS`). The keys still reach the game, so pick ones it doesn't use. Hotkeys pause while the Settings window is open, so their boxes can rebind them.
+Hotkeys are matched against Raw Input key presses, not registered with `RegisterHotKey`: those don't fire while the game is in front, because a game can opt out of them (`RIDEV_NOHOTKEYS`). The keys still reach the game, so pick ones it doesn't use. Hotkeys are ignored while the Settings window has focus, so their boxes can rebind them; a save applies new hotkeys right away.
 
 ---
 

@@ -117,7 +117,8 @@
         <DockPanel Margin="0,18,0,0" LastChildFill="False">
             <Button DockPanel.Dock="Left" Content="Open data folder" Padding="10,2" Click="OnOpenFolder" />
             <Button DockPanel.Dock="Right" Content="Save" Width="80" Margin="8,0,0,0" IsDefault="True" Click="OnSave" />
-            <Button DockPanel.Dock="Right" Content="Cancel" Width="80" Click="OnCancel" />
+            <Button DockPanel.Dock="Right" Content="Close" Width="80" Click="OnClose" />
+            <TextBlock x:Name="SavedText" DockPanel.Dock="Right" Foreground="SeaGreen" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed" />
         </DockPanel>
     </StackPanel>
     </ScrollViewer>

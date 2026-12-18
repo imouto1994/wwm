@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using TwoTone.App.Native;
 using TwoTone.Core;
 using TwoTone.Core.Settings;
+using InputBinding = TwoTone.Core.Settings.InputBinding;
 using InputDevice = TwoTone.Core.Settings.InputDevice;
 
 namespace TwoTone.App;

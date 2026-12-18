@@ -67,7 +67,8 @@ The app only runs on Windows; it builds anywhere with the .NET 10 SDK (`EnableWi
 ## Conventions
 
 - Nullable and implicit usings are on (`Directory.Build.props`). The App project removes WinForms' implicit `System.Drawing` and `System.Windows.Forms` usings because they clash with WPF types; refer to WinForms types through the `Forms` alias in `TrayIcon.cs`.
-- WPF's `System.Windows.Input` also defines `MouseButton` and `InputDevice`; alias the Core types where both are needed (see `SettingsWindow.xaml.cs`).
+- WPF projects get **no implicit `System.IO`** (it would clash with `System.Windows.Shapes.Path`). App files that use `File`, `Directory`, `Path` or `IOException` need an explicit `using System.IO;` (Core has it implicitly).
+- WPF's `System.Windows.Input` also defines `InputBinding`, `InputDevice` and `MouseButton`; alias the Core types where both namespaces are imported (see `SettingsWindow.xaml.cs`).
 - Overlay sizes are designed for a 1440 px tall game and scaled by `clientHeight / 1440`.
 - User-facing text is plain English; name things the way the game does (Rainhush Verdict, Windcalm Plunder, Clear Law, Noble Path, Lethal).
 

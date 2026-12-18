@@ -40,6 +40,13 @@ public static class SettingsStore
         File.Move(temp, path, overwrite: true);
     }
 
+    // Thresholds that used to be the defaults. Every settings file stores the thresholds, so a file holding one of these
+    // was saved, not tuned, and moves to the current defaults; hand-tuned values are kept.
+    private static readonly DetectionThresholds[] RetiredDefaultThresholds =
+    [
+        new() { RedMinSaturation = 0.22, CyanMinSaturation = 0.12 },
+    ];
+
     // A hand-edited file can set a section to null; fall back to that section's defaults instead of crashing later.
     private static AppSettings Normalize(AppSettings s) => s with
     {
@@ -52,7 +59,7 @@ public static class SettingsStore
                 BuffWindowSeconds = Math.Clamp(s.Combo.BuffWindowSeconds, 1, 30),
                 SafetyMarginSeconds = Math.Clamp(s.Combo.SafetyMarginSeconds, 0, 1),
             },
-        Detection = s.Detection ?? new DetectionThresholds(),
+        Detection = s.Detection is null || RetiredDefaultThresholds.Contains(s.Detection) ? new DetectionThresholds() : s.Detection,
         Layout = s.Layout ?? new SlotLayout(),
         Inputs = s.Inputs is null
             ? new InputSettings()

@@ -76,11 +76,11 @@ Raw Input (Light / Heavy / Varied key presses) ───────────
 
   | Rule  | Hue                    | Saturation | Brightness |
   | ----- | ---------------------- | ---------- | ---------- |
-  | Red   | below 20° or above 330° | over 0.22  | over 0.45  |
-  | Cyan  | 165°–205°              | over 0.12  | over 0.45  |
+  | Red   | below 20° or above 330° | over 0.15  | over 0.45  |
+  | Cyan  | 165°–205°              | over 0.07  | over 0.45  |
   | Grey  | any                    | under 0.15 | over 0.45  |
 
-  On the reference screenshots (also resized to 1080p and 4K) lit slots scored 66–82% prompt color, unlit slots 0% prompt color and 74–84% grey.
+  On the reference screenshots (also resized to 1080p and 4K) lit slots scored 75–82% prompt color, unlit slots 0% prompt color and 74–84% grey. The saturation floors are far below the lit colors on purpose: the lit cyan is pale (half its pixels are under 0.19 saturation), and a live capture can come out paler than a screenshot. With saturation halved, both lit slots still score 58–73%; unlit slots still score 0% (their grey is almost all under 0.08 saturation, with the wrong hue). A settings file holding the old default thresholds (red 0.22, cyan 0.12) moves to the new defaults on load; hand-tuned thresholds are kept.
 - `SlotFilter` turns shares into a state: **lit** at ≥ 30% prompt color (staying lit down to 15%), **unlit** at ≥ 50% grey, otherwise **unknown**. Lit is accepted on the first frame, because a buffered Varied Combo can light its slot for only a frame or two; unlit and unknown must hold for 2 frames.
 - **Unknown never counts as dark.** It is what a menu, the map, a cutscene or the death screen look like. It pauses tracking, hides the cue and blocks Mode 2.
 - Windowed mode: Windows Graphics Capture frames include the title bar and borders, so the boxes are offset by where the client area sits in the frame (`DWMWA_EXTENDED_FRAME_BOUNDS` vs `ClientToScreen`; (2, 45) px in the reference screenshots, (0, 0) in Fullscreen).

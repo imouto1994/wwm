@@ -4,8 +4,10 @@ namespace TwoTone.Core.Detection;
 /// Color rules for reading a slot, tuned on the reference screenshots.
 /// </summary>
 /// <remarks>
-/// Lit slots scored 78–82% red or 66–75% cyan at 1080p, 1440p and 4K; unlit slots scored 0% of either.
-/// The lit cyan is pale, which is why its saturation floor is lower than red's.
+/// Lit slots scored 81–82% red or 75–78% cyan at 1080p, 1440p and 4K; unlit slots scored 0% of either.
+/// The saturation floors sit well below the lit colors (cyan is pale: half its pixels are under 0.19) because the live
+/// capture can come out paler than a screenshot; both slots still read lit with their saturation halved. Unlit grey is
+/// almost all under 0.08 and has the wrong hue, so unlit slots still score 0% prompt color.
 /// </remarks>
 public sealed record DetectionThresholds
 {
@@ -18,13 +20,13 @@ public sealed record DetectionThresholds
     /// <summary>...or above this one.</summary>
     public double RedMinHueHigh { get; init; } = 330;
 
-    public double RedMinSaturation { get; init; } = 0.22;
+    public double RedMinSaturation { get; init; } = 0.15;
 
     public double CyanMinHue { get; init; } = 165;
 
     public double CyanMaxHue { get; init; } = 205;
 
-    public double CyanMinSaturation { get; init; } = 0.12;
+    public double CyanMinSaturation { get; init; } = 0.07;
 
     /// <summary>Bright pixels below this saturation count as the grey of an unlit slot.</summary>
     public double GreyMaxSaturation { get; init; } = 0.15;

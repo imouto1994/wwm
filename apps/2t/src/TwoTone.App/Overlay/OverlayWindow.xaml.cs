@@ -149,7 +149,7 @@ internal partial class OverlayWindow : Window
             CueAction.Text = string.Empty;
         }
 
-        LethalChip.Visibility = model.Frame.SingleLit ? Visibility.Visible : Visibility.Collapsed;
+        LethalChip.Visibility = model.Offered.SingleLit ? Visibility.Visible : Visibility.Collapsed;
 
         if (model.BuffFor is { } buffFor && model.BuffRemaining > TimeSpan.Zero)
         {
@@ -176,7 +176,7 @@ internal partial class OverlayWindow : Window
 
     private void RenderRing(OverlayModel model, int width, int height, double scale)
     {
-        if (!model.DetectionOn || !model.Settings.Overlay.ShowRing || model.Advice.Pick is not { } pick || !model.Frame.IsLit(pick))
+        if (!model.DetectionOn || !model.Settings.Overlay.ShowRing || model.Advice.Pick is not { } pick || !model.Offered.IsLit(pick))
         {
             SlotRing.Visibility = Visibility.Collapsed;
             return;

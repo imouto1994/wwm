@@ -26,10 +26,12 @@ internal sealed class AppController : IDisposable
 {
     private static readonly TimeSpan CaptureRetryDelay = TimeSpan.FromSeconds(3);
 
-    // The game drops presses made during the trigger skill's animation, so Instant presses again while the pick's slot stays
-    // lit and no cast was seen. That can't turn into plain attacks: while a slot is lit, its button casts the Varied Combo.
-    private static readonly TimeSpan InstantRetryInterval = TimeSpan.FromMilliseconds(300);
-    private const int InstantMaxPresses = 4;
+    // A press on a lit slot is taken as the cast right away: the slot still reads lit while its combo starts, and pressing
+    // it again then would only be a plain attack. If the slot is still lit this long after the press, the game ignored it.
+    private static readonly TimeSpan PresumedCastLifetime = TimeSpan.FromSeconds(1);
+
+    // Instant presses again (after PresumedCastLifetime) while the pick's slot stays lit, in case the game ignored a press.
+    private const int InstantMaxPresses = 3;
 
     // While a prompt fades in, red usually crosses the threshold several frames before the pale cyan, so a normal prompt
     // briefly looks like Lethal's single lit slot. A lone lit slot that isn't the expected pick waits this long for the
@@ -68,6 +70,17 @@ internal sealed class AppController : IDisposable
     private int _watchTicks;
 
     private PromptFrame _frame = PromptFrame.Hidden(TimeSpan.Zero);
+
+    // The frame without the slots a presumed cast used up: what the game still offers. Decisions and Mode 2 use this.
+    private PromptFrame _offered = PromptFrame.Hidden(TimeSpan.Zero);
+    private (Combo Combo, TimeSpan At)? _presumedCast;
+    private bool _presumedFromEarlyPress;
+    private bool _usedRed;
+    private bool _usedCyan;
+
+    // A Varied key press made before its slot lit; it becomes the presumed cast if that slot lights soon after, alone.
+    private (Combo Combo, TimeSpan At)? _earlyPress;
+
     private SlotSample _lightSample;
     private SlotSample _heavySample;
     private Advice _advice = new(null, false, AdviceReason.HudHidden);
@@ -76,9 +89,9 @@ internal sealed class AppController : IDisposable
     private bool _settling;
     private int _promptFrames;
 
-    // Instant's presses since the last cast was seen or every slot went dark.
+    // Instant's presses of the same pick since the last cast was seen or every slot went dark.
     private int _instantPresses;
-    private TimeSpan _instantLastPressAt;
+    private Combo? _instantLastPick;
     private bool _instantGaveUp;
 
     // Shown under the mode indicator, so a Mode 2 that "does nothing" says why.
@@ -265,6 +278,7 @@ internal sealed class AppController : IDisposable
     private void ApplyFrame(PromptFrame frame)
     {
         PromptFrame previous = _frame;
+        PromptFrame previousOffered = _offered;
         Advice previousAdvice = _advice;
         _frame = frame;
 
@@ -278,31 +292,106 @@ internal sealed class AppController : IDisposable
             _instantGaveUp = false;
         }
 
-        if (!frame.AnyUnknown && (frame.RedLit, frame.CyanLit) != _litSlots)
+        UpdatePresumedCast(frame, cast);
+        PromptFrame offered = _offered = Offered(frame);
+
+        if (!offered.AnyUnknown && (offered.RedLit, offered.CyanLit) != _litSlots)
         {
-            _litSlots = (frame.RedLit, frame.CyanLit);
-            _litSlotsSince = frame.At;
+            _litSlots = (offered.RedLit, offered.CyanLit);
+            _litSlotsSince = offered.At;
             _promptFrames = 0;
         }
 
-        if (!frame.AnyUnknown) _promptFrames++;
+        if (!offered.AnyUnknown) _promptFrames++;
 
-        Advice decided = DecisionEngine.Decide(frame, _tracker.LastCast, _tracker.LastCastAt, frame.At, _settings.Combo);
-        Combo next = DecisionEngine.NextPick(_tracker.LastCast, _tracker.LastCastAt, frame.At, _settings.Combo);
+        (Combo? lastCast, TimeSpan lastCastAt) = LastCast();
+        Advice decided = DecisionEngine.Decide(offered, lastCast, lastCastAt, frame.At, _settings.Combo);
+        Combo next = DecisionEngine.NextPick(lastCast, lastCastAt, frame.At, _settings.Combo);
 
         // While a lone lit slot that isn't the expected pick settles, keep the previous pick only if its slot is still lit,
         // otherwise suggest nothing, so the cue and ring don't jump to the slot that happened to cross the threshold first.
         // Mode 2 doesn't press it while settling (see AutoPressBlockedBy).
-        _settling = !frame.AnyUnknown && frame.SingleLit && !frame.IsLit(next) && frame.At - _litSlotsSince < SingleLitSettle;
+        _settling = !offered.AnyUnknown && offered.SingleLit && !offered.IsLit(next) && offered.At - _litSlotsSince < SingleLitSettle;
         _advice = !_settling ? decided
-            : previousAdvice.Pick is { } kept && frame.IsLit(kept) ? previousAdvice
+            : previousAdvice.Pick is { } kept && offered.IsLit(kept) ? previousAdvice
             : new Advice(null, false, AdviceReason.NoPrompt);
 
         if (_mode == AppMode.Instant) TryInstantPress();
 
-        bool changed = previous.Light != frame.Light || previous.Heavy != frame.Heavy || previousAdvice != _advice;
+        bool changed = previous.Light != frame.Light || previous.Heavy != frame.Heavy ||
+            previousOffered.Light != offered.Light || previousOffered.Heavy != offered.Heavy || previousAdvice != _advice;
         if (changed || _settings.Overlay.ShowDetectionBoxes) Render();
     }
+
+    // Keeps the presumed cast in step with the slots.
+    private void UpdatePresumedCast(PromptFrame frame, Combo? cast)
+    {
+        // The slots confirmed a cast, so the tracker knows the real last cast now.
+        if (cast is not null) _presumedCast = null;
+
+        // Still lit long after the press: the game ignored it, so the slots are on offer again.
+        if (_presumedCast is { } presumed && frame.At - presumed.At > PresumedCastLifetime)
+        {
+            _presumedCast = null;
+            _usedRed = false;
+            _usedCyan = false;
+        }
+
+        if (_earlyPress is { } early)
+        {
+            if (frame.At - early.At > PresumedCastLifetime) _earlyPress = null;
+            else if (frame.IsLit(early.Combo))
+            {
+                // Lethal lit the color the early press was for, and the game casts the buffered press as it lights.
+                // Both slots lighting is a normal prompt, where the press may have been a plain attack instead, so it
+                // isn't presumed: the slots decide.
+                _earlyPress = null;
+                if (frame.SingleLit)
+                {
+                    Presume(early.Combo, frame.At);
+                    _presumedFromEarlyPress = true;
+                }
+            }
+        }
+
+        // The other slot lit just after: that was a normal prompt fading in, not Lethal, so trust the slots again.
+        if (_presumedFromEarlyPress && _presumedCast is { } fromEarly && frame.RedLit && frame.CyanLit &&
+            frame.At - fromEarly.At < SingleLitSettle)
+        {
+            _presumedCast = null;
+            _usedRed = false;
+            _usedCyan = false;
+        }
+
+        // A used slot that went dark is free again: if it lights later, that's a new prompt (Lethal's next color).
+        if (frame.AnyUnknown) return;
+        if (!frame.RedLit) _usedRed = false;
+        if (!frame.CyanLit) _usedCyan = false;
+    }
+
+    // The presumed cast used up every slot lit right now: both in a normal prompt, the one lit slot in Lethal.
+    private void Presume(Combo combo, TimeSpan at)
+    {
+        _presumedCast = (combo, at);
+        _presumedFromEarlyPress = false;
+        _usedRed = _frame.RedLit;
+        _usedCyan = _frame.CyanLit;
+
+        // Right away, not on the next frame: a Varied key spammed faster than the capture must already see the slot as used.
+        _offered = Offered(_frame);
+    }
+
+    private PromptFrame Offered(PromptFrame frame) => frame with
+    {
+        Light = _usedRed && frame.Light == SlotState.Lit ? SlotState.Unlit : frame.Light,
+        Heavy = _usedCyan && frame.Heavy == SlotState.Lit ? SlotState.Unlit : frame.Heavy,
+    };
+
+    // The presumed cast while it's newer than the last cast the slots confirmed.
+    private (Combo? Combo, TimeSpan At) LastCast() =>
+        _presumedCast is { } presumed && (_tracker.LastCast is null || presumed.At > _tracker.LastCastAt)
+            ? ((Combo?)presumed.Combo, presumed.At)
+            : (_tracker.LastCast, _tracker.LastCastAt);
 
     private void OnPressed(InputBinding binding)
     {
@@ -318,15 +407,22 @@ internal sealed class AppController : IDisposable
         // While Settings has focus, a hotkey press is meant for its hotkey boxes (rebinding), not the action.
         if (_settingsWindow is not { IsActive: true } && _hotkeys?.Handle(binding) == true) return;
 
-        if (binding == _settings.Inputs.Light) _tracker.OnPress(Combo.Red, Now);
-        else if (binding == _settings.Inputs.Heavy) _tracker.OnPress(Combo.Cyan, Now);
+        if (binding == _settings.Inputs.Light) OnAttackPressed(Combo.Red);
+        else if (binding == _settings.Inputs.Heavy) OnAttackPressed(Combo.Cyan);
 
         if (_mode == AppMode.OnKey && binding == _settings.Inputs.VariedKey) OnVariedKey();
     }
 
-    // The Varied key presses right away, never waiting for detection: with a prompt up it follows the prompt (which may be
-    // Lethal's forced color); before the prompt shows, or while a lone slot settles, it presses the expected pick, which
-    // the game buffers just like the player's own early press.
+    // The player's own Light or Heavy press: on a lit slot it casts that Varied Combo, so the cue moves on right away.
+    private void OnAttackPressed(Combo combo)
+    {
+        _tracker.OnPress(combo, Now);
+        if (_offered.IsLit(combo)) Presume(combo, Now);
+    }
+
+    // The Varied key presses right away, never waiting for detection: with a prompt on offer it follows the prompt (which
+    // may be Lethal's forced color); otherwise (before the prompt shows, while a lone slot settles, or right after a cast
+    // while the used slot still reads lit) it presses the expected next pick, which the game buffers like an early press.
     private void OnVariedKey()
     {
         if (AutoPressBlockedBy(needsPrompt: false) is { } reason)
@@ -335,13 +431,14 @@ internal sealed class AppController : IDisposable
             return;
         }
 
-        if (!_settling && _advice.Pick is { } shown && _frame.IsLit(shown))
+        if (!_settling && _advice.Pick is { } shown && _offered.IsLit(shown))
         {
             Press(shown);
             return;
         }
 
-        Press(DecisionEngine.NextPick(_tracker.LastCast, _tracker.LastCastAt, Now, _settings.Combo), "before the prompt lit");
+        (Combo? lastCast, TimeSpan lastCastAt) = LastCast();
+        Press(DecisionEngine.NextPick(lastCast, lastCastAt, Now, _settings.Combo), "ahead of the prompt");
     }
 
     private void TryInstantPress()
@@ -354,9 +451,17 @@ internal sealed class AppController : IDisposable
         // Instant waits for the prompt's second frame, so a one-frame misread can never press.
         if (_promptFrames < 2) return;
 
+        // A different pick is a new prompt (Lethal moved to the other color); the same one again means the last press was
+        // ignored (its presumed cast ran out).
+        if (pick != _instantLastPick)
+        {
+            _instantPresses = 0;
+            _instantGaveUp = false;
+        }
+
         if (_instantPresses >= InstantMaxPresses)
         {
-            if (!_instantGaveUp && Now - _instantLastPressAt >= InstantRetryInterval)
+            if (!_instantGaveUp)
             {
                 _instantGaveUp = true;
                 NoteAuto($"No cast after {InstantMaxPresses} presses; is the game ignoring them?");
@@ -365,10 +470,8 @@ internal sealed class AppController : IDisposable
             return;
         }
 
-        if (_instantPresses > 0 && Now - _instantLastPressAt < InstantRetryInterval) return;
-
         _instantPresses++;
-        _instantLastPressAt = Now;
+        _instantLastPick = pick;
         Press(pick, _instantPresses > 1 ? $"try {_instantPresses}" : null);
     }
 
@@ -383,7 +486,7 @@ internal sealed class AppController : IDisposable
 
         // A hidden HUD means a menu, the map or a cutscene, where an attack button would click something instead.
         if (_frame.AnyUnknown) return "the HUD is hidden";
-        if (needsPrompt && (_settling || _advice.Pick is not { } pick || !_frame.IsLit(pick))) return "no Varied Combo prompt is lit";
+        if (needsPrompt && (_settling || _advice.Pick is not { } pick || !_offered.IsLit(pick))) return "no Varied Combo prompt is lit";
 
         // Never fight the player: if they are already pressing an attack, let theirs land.
         if (_input.IsHeld(_settings.Inputs.Light) || _input.IsHeld(_settings.Inputs.Heavy)) return "an attack button is held";
@@ -399,6 +502,8 @@ internal sealed class AppController : IDisposable
         // The input goes out before the log write and the overlay update, which would only delay it.
         _ = PressAndReportAsync(binding);
         _tracker.OnPress(pick, Now);
+        if (_offered.IsLit(pick)) Presume(pick, Now);
+        else _earlyPress = (pick, Now);
 
         string button = InputNames.Of(binding);
         string suffix = detail is null ? string.Empty : $" · {detail}";
@@ -438,8 +543,9 @@ internal sealed class AppController : IDisposable
         }
 
         TimeSpan now = Now;
-        TimeSpan remaining = DecisionEngine.BuffRemaining(_tracker.LastCast, _tracker.LastCastAt, now, _settings.Combo);
-        Combo? buffFor = remaining > TimeSpan.Zero ? _tracker.LastCast?.Opposite() : null;
+        (Combo? lastCast, TimeSpan lastCastAt) = LastCast();
+        TimeSpan remaining = DecisionEngine.BuffRemaining(lastCast, lastCastAt, now, _settings.Combo);
+        Combo? buffFor = remaining > TimeSpan.Zero ? lastCast?.Opposite() : null;
 
         string? status;
         if (_notice is not null && now < _noticeUntil) status = _notice;
@@ -448,7 +554,7 @@ internal sealed class AppController : IDisposable
         else status = _detectionOn ? _captureStatus : null;
 
         _overlay.Render(new OverlayModel(
-            geometry, _detectionOn, _frame, _advice, buffFor, remaining, _settings.Combo.BuffWindow, _mode, ModeDetail(now), status,
+            geometry, _detectionOn, _frame, _offered, _advice, buffFor, remaining, _settings.Combo.BuffWindow, _mode, ModeDetail(now), status,
             _lightSample, _heavySample, _settings));
     }
 
@@ -494,6 +600,7 @@ internal sealed class AppController : IDisposable
 
         // A prompt that was already lit when Instant was switched on doesn't get pressed; the next one does.
         _instantPresses = InstantMaxPresses;
+        _instantLastPick = _advice.Pick;
         _instantGaveUp = true;
         UpdateTray();
         Render();

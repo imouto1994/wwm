@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Game logic only: no Windows APIs, so it builds anywhere. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>TwoTone.Core</RootNamespace>
+  </PropertyGroup>
+
+</Project>

@@ -39,3 +39,10 @@ yarn-error.log*
 # vercel
 .vercel
 example.html
+
+# .NET build output (apps/2t)
+apps/2t/**/bin/
+apps/2t/**/obj/
+apps/2t/publish/
+apps/2t/.vs/
+apps/2t/**/*.user

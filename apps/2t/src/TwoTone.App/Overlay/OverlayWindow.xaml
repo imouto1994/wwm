@@ -1,0 +1,75 @@
+<Window x:Class="TwoTone.App.Overlay.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:ClassModifier="internal"
+        Title="TwoTone overlay"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        Focusable="False"
+        IsHitTestVisible="False"
+        Left="0"
+        Top="0"
+        Width="1"
+        Height="1">
+    <!-- Children are laid out in physical pixels of the game's client area; Root's transform undoes the DPI scale. -->
+    <Canvas x:Name="Root" Visibility="Hidden">
+        <Polygon x:Name="SlotRing" Stroke="#FFFFD54A" StrokeThickness="4" StrokeLineJoin="Round" Visibility="Collapsed" />
+
+        <Rectangle x:Name="LightBox" StrokeThickness="2" Visibility="Collapsed" />
+        <TextBlock x:Name="LightBoxLabel" Foreground="White" Background="#B3000000" Padding="4,1" FontSize="13" Visibility="Collapsed" />
+        <Rectangle x:Name="HeavyBox" StrokeThickness="2" Visibility="Collapsed" />
+        <TextBlock x:Name="HeavyBoxLabel" Foreground="White" Background="#B3000000" Padding="4,1" FontSize="13" Visibility="Collapsed" />
+
+        <Border x:Name="CuePlate" Width="390" Background="#B3101418" CornerRadius="10" Padding="16,12" Visibility="Collapsed">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="70" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Polygon x:Name="CueDiamond" Grid.RowSpan="2" Points="28,2 54,28 28,54 2,28" StrokeThickness="4" StrokeLineJoin="Round" VerticalAlignment="Center" />
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                    <TextBlock x:Name="CueTitle" FontSize="30" FontWeight="Bold" Foreground="White" />
+                    <TextBlock x:Name="CueButton" FontSize="16" Foreground="#CCFFFFFF" Margin="10,0,0,4" VerticalAlignment="Bottom" />
+                    <Border x:Name="LethalChip" Background="#CCB3261E" CornerRadius="8" Padding="8,1" Margin="10,0,0,6" VerticalAlignment="Bottom" Visibility="Collapsed">
+                        <TextBlock Text="LETHAL" FontSize="12" FontWeight="Bold" Foreground="White" />
+                    </Border>
+                </StackPanel>
+                <TextBlock x:Name="CueSubtitle" Grid.Column="1" Grid.Row="1" FontSize="15" Foreground="#B3FFFFFF" />
+
+                <Grid Grid.Row="2" Grid.ColumnSpan="2" Margin="0,12,0,0" Height="8">
+                    <Rectangle Fill="#33FFFFFF" RadiusX="4" RadiusY="4" />
+                    <Rectangle x:Name="BuffFill" RadiusX="4" RadiusY="4" RenderTransformOrigin="0,0.5">
+                        <Rectangle.RenderTransform>
+                            <ScaleTransform x:Name="BuffScale" ScaleX="0" />
+                        </Rectangle.RenderTransform>
+                    </Rectangle>
+                </Grid>
+                <Grid Grid.Row="3" Grid.ColumnSpan="2" Margin="0,6,0,0">
+                    <TextBlock x:Name="BuffText" FontSize="14" Foreground="#CCFFFFFF" HorizontalAlignment="Left" />
+                    <TextBlock x:Name="CueAction" FontSize="14" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Right" />
+                </Grid>
+            </Grid>
+        </Border>
+
+        <Border x:Name="AutoBadge" Background="#E6C2681D" CornerRadius="12" Padding="14,4" RenderTransformOrigin="1,0" Visibility="Collapsed">
+            <TextBlock x:Name="AutoBadgeText" FontSize="16" FontWeight="Bold" Foreground="White" />
+        </Border>
+
+        <Border x:Name="StatusPlate" Background="#CC101418" CornerRadius="8" Padding="12,6" Visibility="Collapsed">
+            <TextBlock x:Name="StatusText" FontSize="15" Foreground="#FFFFD54A" />
+        </Border>
+    </Canvas>
+</Window>

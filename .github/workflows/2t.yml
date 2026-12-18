@@ -1,0 +1,91 @@
+# GitHub Actions workflow to build the TwoTone overlay (apps/2t) and publish it as a GitHub Release.
+#
+# TwoTone is a Windows-only C# / WPF app, so it builds on a Windows runner into one self-contained
+# TwoTone.exe (publish settings live in apps/2t/src/TwoTone.App/TwoTone.App.csproj).
+#
+# - Pull requests that touch apps/2t only build, and keep the exe as a workflow artifact.
+# - Pushes to main that touch apps/2t (or a manual run) also create a GitHub Release tagged
+#   2t-v1.0.<run number> with TwoTone.exe attached. The repo is public, so releases are public downloads.
+#
+# There are no automated tests in this app, by the owner's choice; the build is the check.
+
+name: 2t overlay
+
+on:
+  push:
+    branches: [main]
+    # Only this app and this workflow; the other apps deploy through deploy.yml or Vercel.
+    # Docs and the reference screenshots don't change the exe, so they don't cut a release.
+    paths:
+      - 'apps/2t/**'
+      - '!apps/2t/**/*.md'
+      - '!apps/2t/**/*.png'
+      - '.github/workflows/2t.yml'
+  pull_request:
+    paths:
+      - 'apps/2t/**'
+      - '!apps/2t/**/*.md'
+      - '!apps/2t/**/*.png'
+      - '.github/workflows/2t.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run; runs on main never cancel each other,
+# so a release can't be cut halfway.
+concurrency:
+  group: 2t-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERSION: 1.0.${{ github.run_number }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/2t
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: apps/2t/global.json
+
+      - name: Publish exe
+        run: dotnet publish src/TwoTone.App -c Release -o publish -p:Version=${{ env.VERSION }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TwoTone-${{ env.VERSION }}
+          path: apps/2t/publish/TwoTone.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The only job that can write to the repo.
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TwoTone-${{ env.VERSION }}
+
+      # The gh CLI comes with every runner, so no third-party release action is needed.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "2t-v${{ env.VERSION }}" TwoTone.exe
+          --repo "${{ github.repository }}"
+          --target "${{ github.sha }}"
+          --title "TwoTone ${{ env.VERSION }}"
+          --notes "Built from ${{ github.sha }}."

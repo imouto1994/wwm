@@ -1,6 +1,6 @@
 # PvP Tournament Tracker - Agent Guide
 
-Guidelines for working on the **PvP Tournament Tracker** (`apps/pvp`), one of four apps in this monorepo (the others are `apps/boss-guide`, `apps/reforge` and `apps/speedrun`). Read this before changing anything here. The full spec is [docs/pvp-app.md](../../docs/pvp-app.md).
+Guidelines for working on the **PvP Tournament Tracker** (`apps/pvp`), one of five apps in this monorepo (the others are `apps/boss-guide`, `apps/reforge`, `apps/speedrun` and `apps/2t`). Read this before changing anything here. The full spec is [docs/pvp-app.md](../../docs/pvp-app.md).
 
 ## What this app is (and is not)
 

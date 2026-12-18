@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Product>TwoTone</Product>
+    <!-- CI passes -p:Version=1.0.<run number>; local builds fall back to this. -->
+    <Version Condition="'$(Version)' == ''">1.0.0</Version>
+    <!-- Lets the Windows-only App project restore and build on macOS or Linux too (it only runs on Windows). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+</Project>

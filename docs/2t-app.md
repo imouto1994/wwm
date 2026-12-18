@@ -1,0 +1,205 @@
+# Where Winds Meet — TwoTone (Bellstrike Bolt Varied Combo assistant)
+
+## Product & Technical Specification
+
+---
+
+## 1. Overview
+
+### 1.1 Vision
+
+A small Windows overlay for players of the dual-spear **Bellstrike - Bolt** path. It watches the two attack slots on the game's HUD and shows which Varied Combo to use next, so every combo lands with the cross-buff bonus. Optionally (Mode 2) it presses the suggested attack itself.
+
+This is the fifth app in the `wwm` monorepo and the only one that isn't a website: it is a C# / .NET 10 WPF app, built by GitHub Actions into a single `TwoTone.exe` and published as a GitHub Release.
+
+### 1.2 Goals
+
+| #   | Goal                                                  | Success metric                                                        |
+| --- | ----------------------------------------------------- | --------------------------------------------------------------------- |
+| 1   | Always suggest the combo that gets the bonus          | The cue matches the rules in §2 on every prompt in a Training Ground session |
+| 2   | Never misread a hidden HUD as a real prompt           | No cue and no Mode 2 input while a menu, the map or a cutscene is up  |
+| 3   | Work at the common resolutions without setup          | 1080p, 1440p and 4K (16:9) detect correctly with default settings     |
+| 4   | Ship without a local build                            | Every merge to `main` that touches `apps/2t` publishes a new exe      |
+
+### 1.3 Target audience
+
+The owner and guild members who play Bellstrike - Bolt with the Sacred Sunderpoint Inner Way.
+
+---
+
+## 2. Rules modeled
+
+Sources: in-game tooltips via [Where Guilds Meet](https://www.whereguildsmeet.org/resources/inner-ways/sacred-sunderpoint) and [Game8](https://game8.co/games/Where-Winds-Meet/archives/640515), plus the owner's in-game checks (marked ✓).
+
+- **Two Varied Combos.** Red is Rainhush Verdict on the Light Attack slot; cyan is Windcalm Plunder on the Heavy Attack slot. With Sacred Sunderpoint, any trigger skill lights both slots and the player picks one.
+- **Cross-buff.** Casting red grants Clear Law (the next cyan deals +20% to bosses); casting cyan grants Noble Path (the next red, same bonus). In Lethal at Sacred Sunderpoint Tier 3+ the bonus is +30%.
+- **Buff window.** 5 s at Sacred Sunderpoint Tier 1–3, **8 s from Tier 4** (the owner runs Tier 6).
+- ✓ The buff is used **as the combo starts**.
+- ✓ Repeating a color gets no bonus; the buff keeps waiting for the other color, **with its timer restarted** by the repeat.
+- ✓ **Both slots go dark** when either combo is cast.
+- ✓ The buff from the last Lethal combo **still counts after Lethal ends** (within the window).
+- **Lethal.** At 6 Spear Momentum the next Varied Combo starts Lethal; inside it the game lights only one slot at a time, alternating colors.
+- ✓ **Red hits harder** than cyan (the owner's call), so a new chain should start with cyan.
+- A prompt stays lit for 5 s after its trigger skill.
+
+### 2.1 The decision
+
+| Slots lit           | What the app knows               | Suggests                         |
+| ------------------- | -------------------------------- | -------------------------------- |
+| Either unknown      | —                                | Nothing (HUD hidden)             |
+| Neither             | —                                | Nothing                          |
+| One                 | —                                | That one (Lethal alternation)    |
+| Both                | Last cast red, buff up           | Cyan (solid cue)                 |
+| Both                | Last cast cyan, buff up          | Red (solid cue)                  |
+| Both                | Buff expired, or nothing seen    | Cyan, the chain starter (hollow cue) |
+
+"Buff up" means less than *window − safety margin* (8 − 0.2 = 7.8 s by default) since the last cast started. The chain starter is a setting (cyan by default): the first combo of a chain never gets the bonus, so it should be the weaker one.
+
+---
+
+## 3. How it works
+
+```
+ScreenCapture.NET (window capture, 2 zones, 60 fps) --SlotSampler--> color/grey shares --SlotFilter--> slot states
+                                                                                                │
+Raw Input (Light / Heavy / Varied key presses) ───────────────────────────────────> ComboTracker (last cast + when)
+                                                                                                │
+                                                                              DecisionEngine ──> overlay cue
+                                                                                                └> InputInjector (Mode 2 only)
+```
+
+### 3.1 Detection
+
+- Two square boxes sit on the **HUD attack slots** above Q and R, not on the big prompts next to the character (those move with the camera).
+- Positions and sizes are shares of the client area, measured on the 2560×1440 reference screenshots in `apps/2t/*.png` (centers (2003, 1235) and (2090, 1235), 40 px boxes). The HUD scales with resolution, so the same shares work at 1080p and 4K; only 16:9 is supported, and other aspect ratios pause detection with a message.
+- Each frame, `SlotSampler` counts the pixels matching the slot's prompt color and the pixels matching the grey of an unlit slot:
+
+  | Rule  | Hue                    | Saturation | Brightness |
+  | ----- | ---------------------- | ---------- | ---------- |
+  | Red   | below 20° or above 330° | over 0.22  | over 0.45  |
+  | Cyan  | 165°–205°              | over 0.12  | over 0.45  |
+  | Grey  | any                    | under 0.15 | over 0.45  |
+
+  On the reference screenshots (also resized to 1080p and 4K) lit slots scored 66–82% prompt color, unlit slots 0% prompt color and 74–84% grey.
+- `SlotFilter` turns shares into a state: **lit** at ≥ 30% prompt color (staying lit down to 15%), **unlit** at ≥ 50% grey, otherwise **unknown**. Lit is accepted on the first frame, because a buffered Varied Combo can light its slot for only a frame or two; unlit and unknown must hold for 2 frames.
+- **Unknown never counts as dark.** It is what a menu, the map, a cutscene or the death screen look like. It pauses tracking, hides the cue and blocks Mode 2.
+- Windowed mode: Windows Graphics Capture frames include the title bar and borders, so the boxes are offset by where the client area sits in the frame (`DWMWA_EXTENDED_FRAME_BOUNDS` vs `ClientToScreen`; (2, 45) px in the reference screenshots, (0, 0) in Fullscreen).
+- HDR: captured with `CaptureHdr`, which maps HDR frames back to normal colors.
+
+### 3.2 Tracking the last cast (`ComboTracker`)
+
+- When a lit slot goes dark (and the HUD is readable), the cast is the **latest Light or Heavy press from the last 2 s, if the prompt offered that color**. That includes a press made during the trigger skill's animation, before the prompt even showed, which the game buffers. An older press belongs to an earlier plain attack.
+- Presses made while the HUD is hidden are ignored.
+- The cast time is the frame where the slot went dark, which is when the combo started.
+- No press: the prompt expired or was interrupted, unless Lethal shows it (only the opposite color lit up), in which case the opposite of the lit color was cast.
+- An unknown stretch longer than 0.5 s ends the open prompt, so clicks made in a menu never count.
+- History is just the last cast and its time; the buff timer alone decides when it stops counting.
+
+### 3.3 Modes
+
+| Mode                      | What it does                                                                 |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| Mode 1: advisory (default) | Shows the cue only                                                           |
+| Mode 2: on my key         | When the player presses the Varied key (Mouse 4 by default), presses the suggested attack |
+| Mode 2: instant           | Presses the suggested attack as soon as a prompt is stable, once per prompt  |
+
+Mode 2 guards: off every time the app starts; a one-time confirmation that quotes the Terms of Use (§9); only while the game is in front (checked again right before each press, so an alt-tab can't redirect it), detection is on and both slots read normally; skipped while the player holds Light or Heavy; Instant presses once per lit prompt, and only from its second frame so a one-frame misread can't press; every press is logged to `input-log.txt`; an AUTO badge stays on screen. It uses plain `SendInput` and never tries to hide from the anti-cheat. The owner turns Mode 2 off before Arena; the app has no Arena detection, by the owner's choice.
+
+---
+
+## 4. UI
+
+- **Overlay** over the game's client area: transparent, click-through, topmost, never focused, excluded from screen capture. Sizes scale with the client height (designed at 1440 px).
+  - The **cue** (top-left corner at 56% / 56% of the game area by default): a diamond in the pick's color, solid when the pick gets the bonus and hollow when it starts a new chain; LIGHT or HEAVY with the bound button; the combo name; a LETHAL chip when only one slot is lit; a bar and countdown for the waiting buff; and what to press in the current mode. With no prompt but a buff waiting, it shows WAITING with the timer.
+  - A gold **ring** around the HUD slot of the pick (when that slot is lit).
+  - The **AUTO badge** (top right) whenever Mode 2 is on.
+  - A **status line** (top left) for problems: unsupported aspect ratio, capture failure.
+  - Debug: the two **detection boxes** with their state and shares.
+- **Tray icon**: status tooltip, detection toggle, mode switch, settings, data folder, quit.
+- **Settings window**: buff window (5 / 8 s), chain starter, Light / Heavy / Varied key bindings (captured by pressing them, mouse side buttons included), hotkeys, cue position and size, ring, detection boxes, capture method, debug recorder. Thresholds and slot coordinates are only in the JSON file.
+
+### 4.1 Hotkeys (rebindable)
+
+| Key | Action                                             |
+| --- | -------------------------------------------------- |
+| F7  | Detection on/off                                   |
+| F8  | Cycle Mode 1 → Mode 2: on my key → Mode 2: instant |
+| F9  | Stop everything (detection off, Mode 1)            |
+
+---
+
+## 5. Data and files
+
+Everything lives in `%AppData%\TwoTone`:
+
+| File                | Contents                                                                 |
+| ------------------- | ------------------------------------------------------------------------ |
+| `settings.json`     | `AppSettings` (missing fields take defaults; a broken file gives defaults) |
+| `input-log.txt`     | Every input Mode 2 sent                                                  |
+| `app.log`           | Capture problems and unexpected errors                                   |
+| `recordings/<time>/` | Debug recorder: `readings.csv` (every frame's shares) and BMP slot crops, 4 per second |
+
+The mode is never saved: the app always starts in Mode 1.
+
+---
+
+## 6. Technical architecture
+
+### 6.1 Stack
+
+- C# 14 / .NET 10, WPF for the overlay and settings, WinForms only for the tray icon.
+- [ScreenCapture.NET.WGC](https://www.nuget.org/packages/ScreenCapture.NET.WGC/) 4.0 for window capture with GPU-side capture zones (and monitor capture as the fallback method).
+- A small hand-written `NativeMethods` (`LibraryImport`) for Raw Input, `SendInput`, hotkeys and window geometry. Struct layouts are 64-bit; the app ships for win-x64 only.
+- Runs as administrator (`app.manifest`), because the game does and Windows blocks input from lower-privilege apps; per-monitor DPI v2 so every coordinate is in physical pixels.
+
+### 6.2 Structure
+
+```
+apps/2t/
+├── TwoTone.slnx, global.json, Directory.Build.props
+├── Normal.png, Varied1.png, Varied 2.png, Varied 3.png   reference screenshots (2560×1440 client)
+└── src/
+    ├── TwoTone.Core/            net10.0, no Windows APIs
+    │   ├── Combo.cs
+    │   ├── Detection/           SlotLayout, DetectionThresholds, SlotSampler, SlotFilter, PromptFrame, SlotState, PixelRect
+    │   ├── State/               ComboTracker, DecisionEngine, ComboSettings
+    │   └── Settings/            AppSettings, InputBinding, SettingsStore
+    └── TwoTone.App/             net10.0-windows, WPF
+        ├── App.xaml(.cs)        single instance, startup checks
+        ├── AppController.cs     wires everything; all state on the UI thread
+        ├── Capture/             SlotCapture (ScreenCapture.NET), DebugRecorder
+        ├── Game/                GameWindow (find wwm.exe, geometry)
+        ├── Native/              NativeMethods, RawInputObserver, InputInjector, HotkeyManager
+        ├── Overlay/             OverlayWindow, OverlayModel
+        ├── SettingsWindow.xaml(.cs), TrayIcon.cs, InputNames.cs, AppPaths.cs, LogFile.cs, AppMode.cs
+        └── app.manifest
+```
+
+### 6.3 Threading
+
+The capture loop (`ScreenCaptureLoop`) measures both zones on its own thread and posts the shares to the UI thread with `Dispatcher.InvokeAsync`. Raw Input and hotkeys arrive on the UI thread through a hidden window. Everything else runs on the UI thread, so there are no locks in the logic. The capture thread must never wait for the UI thread, because stopping the capture waits for the capture thread.
+
+---
+
+## 7. Build and release
+
+- `.github/workflows/2t.yml` runs on pull requests and pushes to `main` that touch `apps/2t/**` (or by hand). Changes to only Markdown files or the reference screenshots don't trigger it.
+- It publishes `TwoTone.exe` (self-contained, single file, win-x64) on `windows-latest`. Pull requests keep it as a workflow artifact; `main` also creates a GitHub Release tagged `2t-v1.0.<run number>`.
+- The repo is public, so releases are public downloads, by the owner's choice.
+- The exe is unsigned: Windows SmartScreen warns on first launch ("More info", then "Run anyway"), and it asks for administrator rights on every start.
+
+---
+
+## 8. Out of scope
+
+- Arena (or any PvP) detection: the owner switches Mode 2 off himself.
+- Momentum gauge reading and a Lethal combo counter: the pick never depends on them.
+- A calibration screen: the HUD position is fixed per resolution; the detection-box debug view and the JSON file cover a patch that moves it.
+- Ultrawide and other non-16:9 aspect ratios.
+- Automated tests, by the owner's choice.
+
+---
+
+## 9. Legal
+
+Unofficial fan project, not affiliated with Everstone Studios or NetEase. Section 4.5(a) of the game's [Terms of Use](https://www.wherewindsmeetgame.com/termsofuse.html) bans automation software that simulates player input; Mode 2 does exactly that and is used at the player's own risk. Mode 1 only reads pixels from the screen.

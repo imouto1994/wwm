@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TwoTone.App/TwoTone.App.csproj" />
+    <Project Path="src/TwoTone.Core/TwoTone.Core.csproj" />
+  </Folder>
+</Solution>

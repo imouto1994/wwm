@@ -100,13 +100,13 @@ internal sealed class AppController : IDisposable
 
     public void Start()
     {
-        // A hidden window that receives Raw Input and hotkey messages even while the game has focus.
+        // A hidden window that receives Raw Input (which also drives the hotkeys) even while the game has focus.
         var parameters = new HwndSourceParameters("TwoTone input") { WindowStyle = WS_POPUP, ExtendedWindowStyle = WS_EX_TOOLWINDOW, Width = 0, Height = 0 };
         _messageWindow = new HwndSource(parameters);
         _messageWindow.AddHook(WndProc);
         _input.Register(_messageWindow.Handle);
         _input.Pressed += OnPressed;
-        _hotkeys = new HotkeyManager(_messageWindow.Handle);
+        _hotkeys = new HotkeyManager(_input);
         RegisterHotkeys();
 
         _capture.Thresholds = _settings.Detection;
@@ -132,7 +132,6 @@ internal sealed class AppController : IDisposable
     {
         _watchTimer.Stop();
         _renderTimer.Stop();
-        _hotkeys?.UnregisterAll();
         _capture.Dispose();
         SetRecorder(false);
         _messageWindow?.Dispose();
@@ -143,16 +142,7 @@ internal sealed class AppController : IDisposable
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
         // WM_INPUT stays unhandled on purpose: DefWindowProc must still see it.
-        if (msg == WM_INPUT)
-        {
-            _input.HandleInput(lParam);
-        }
-        else if (msg == WM_HOTKEY)
-        {
-            _hotkeys?.Handle((int)wParam);
-            handled = true;
-        }
-
+        if (msg == WM_INPUT) _input.HandleInput(lParam);
         return 0;
     }
 
@@ -302,6 +292,8 @@ internal sealed class AppController : IDisposable
             settings.OnInputCaptured(binding);
             return;
         }
+
+        if (_hotkeys?.Handle(binding) == true) return;
 
         if (binding == _settings.Inputs.Light) _tracker.OnPress(Combo.Red, Now);
         else if (binding == _settings.Inputs.Heavy) _tracker.OnPress(Combo.Cyan, Now);
@@ -496,7 +488,7 @@ internal sealed class AppController : IDisposable
 
         _hotkeyProblem = failed.Count == 0
             ? null
-            : $"Couldn't register {string.Join(", ", failed)}. Another app may be using them; pick others in Settings.";
+            : $"Not a valid hotkey: {string.Join(", ", failed)}. Pick another in Settings.";
     }
 
     private void OpenSettings()
@@ -507,7 +499,7 @@ internal sealed class AppController : IDisposable
             return;
         }
 
-        // Released while the window is open, so the hotkey boxes can receive the current keys.
+        // Paused while the window is open, so pressing a hotkey in its box rebinds it instead of firing it.
         _hotkeys?.UnregisterAll();
 
         _settingsWindow = new SettingsWindow(_settings);

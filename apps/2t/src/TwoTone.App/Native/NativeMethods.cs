@@ -8,7 +8,6 @@ namespace TwoTone.App.Native;
 internal static partial class NativeMethods
 {
     public const int WM_INPUT = 0x00FF;
-    public const int WM_HOTKEY = 0x0312;
 
     public const uint RIM_TYPEMOUSE = 0;
     public const uint RIM_TYPEKEYBOARD = 1;
@@ -43,12 +42,6 @@ internal static partial class NativeMethods
     public const uint XBUTTON2 = 0x0002;
     public const uint KEYEVENTF_KEYUP = 0x0002;
     public const uint MAPVK_VK_TO_VSC = 0;
-
-    public const uint MOD_ALT = 0x0001;
-    public const uint MOD_CONTROL = 0x0002;
-    public const uint MOD_SHIFT = 0x0004;
-    public const uint MOD_WIN = 0x0008;
-    public const uint MOD_NOREPEAT = 0x4000;
 
     public const int GWL_EXSTYLE = -20;
     public const int WS_EX_TRANSPARENT = 0x00000020;
@@ -167,14 +160,6 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     public static unsafe partial uint GetRawInputData(nint rawInput, uint command, void* data, uint* size, uint headerSize);
-
-    [LibraryImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint virtualKey);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool UnregisterHotKey(nint hwnd, int id);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     public static unsafe partial uint SendInput(uint count, INPUT* inputs, int size);

@@ -45,8 +45,9 @@ The decision: while the buff is up, the opposite of the last cast; when no buff 
 - **Mode 2 guards stay.** Off at every start (the mode is never saved), allowed only via the "Allow Mode 2" checkbox in Settings (never a modal dialog over the game), game in front (re-checked with `GameWindow.IsForeground` right before each press), detection on, both slots readable, not while the player holds Light or Heavy, every press logged, mode indicator on screen while Mode 2 is on (the setting can't hide it then). Its own input is tagged with `RawInputObserver.InjectedMarker` so the observer skips it.
 - **Instant retries only while the same prompt is lit**: from the prompt's second frame, every 300 ms, at most 4 presses. The game drops presses made during the trigger skill's animation; while a slot is lit its button casts the Varied Combo, so a retry can't become a plain attack.
 - **Mode 2 explains itself.** Every press or refusal sets the note under the mode indicator (`NoteAuto`); keep that when changing the press path, it's how a "Mode 2 does nothing" report gets diagnosed.
+- **Hotkeys come from Raw Input, not `RegisterHotKey`.** `RegisterHotKey` hotkeys don't fire while the game is in front (games can opt out with `RIDEV_NOHOTKEYS`), so `HotkeyManager` matches `RawInputObserver` presses with exact modifiers. Don't switch back.
 - **No anti-detection.** No driver input, no memory reads, no injection, no randomized timing to look human. If the game stops accepting `SendInput`, Mode 2 stops working; don't work around it.
-- **Elevation is required.** `app.manifest` asks for administrator rights because the game runs elevated; without it Mode 2 input and hotkeys don't reach the game.
+- **Elevation is required.** `app.manifest` asks for administrator rights because the game runs elevated; without it Windows blocks Mode 2's input to the game.
 - **x64 only.** The P/Invoke structs (`RAWINPUTHEADER`, `INPUT`) use 64-bit layouts and the project publishes `win-x64`.
 
 ## Adding or changing behavior

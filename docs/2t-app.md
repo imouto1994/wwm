@@ -129,6 +129,8 @@ Why Instant retries: the game drops presses made during the trigger skill's anim
 | F8  | Cycle Mode 1 → Mode 2: on my key → Mode 2: instant |
 | F9  | Stop everything (detection off, Mode 1)            |
 
+Hotkeys are matched against Raw Input key presses, not registered with `RegisterHotKey`: those don't fire while the game is in front, because a game can opt out of them (`RIDEV_NOHOTKEYS`). The keys still reach the game, so pick ones it doesn't use. Hotkeys pause while the Settings window is open, so their boxes can rebind them.
+
 ---
 
 ## 5. Data and files
@@ -152,7 +154,7 @@ The mode is never saved: the app always starts in Mode 1.
 
 - C# 14 / .NET 10, WPF for the overlay and settings, WinForms only for the tray icon.
 - [ScreenCapture.NET.WGC](https://www.nuget.org/packages/ScreenCapture.NET.WGC/) 4.0 for window capture with GPU-side capture zones (and monitor capture as the fallback method).
-- A small hand-written `NativeMethods` (`LibraryImport`) for Raw Input, `SendInput`, hotkeys and window geometry. Struct layouts are 64-bit; the app ships for win-x64 only.
+- A small hand-written `NativeMethods` (`LibraryImport`) for Raw Input, `SendInput` and window geometry. Struct layouts are 64-bit; the app ships for win-x64 only.
 - Runs as administrator (`app.manifest`), because the game does and Windows blocks input from lower-privilege apps; per-monitor DPI v2 so every coordinate is in physical pixels.
 
 ### 6.2 Structure
@@ -180,7 +182,7 @@ apps/2t/
 
 ### 6.3 Threading
 
-The capture loop (`ScreenCaptureLoop`) measures both zones on its own thread and posts the shares to the UI thread with `Dispatcher.InvokeAsync`. Raw Input and hotkeys arrive on the UI thread through a hidden window. Everything else runs on the UI thread, so there are no locks in the logic. The capture thread must never wait for the UI thread, because stopping the capture waits for the capture thread.
+The capture loop (`ScreenCaptureLoop`) measures both zones on its own thread and posts the shares to the UI thread with `Dispatcher.InvokeAsync`. Raw Input (which also drives the hotkeys) arrives on the UI thread through a hidden window. Everything else runs on the UI thread, so there are no locks in the logic. The capture thread must never wait for the UI thread, because stopping the capture waits for the capture thread.
 
 ---
 

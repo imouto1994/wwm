@@ -1,44 +1,70 @@
 using System.Windows.Input;
-using static TwoTone.App.Native.NativeMethods;
+using InputBinding = TwoTone.Core.Settings.InputBinding;
+using InputDevice = TwoTone.Core.Settings.InputDevice;
 
 namespace TwoTone.App.Native;
 
 /// <summary>
-/// Global hotkeys through <c>RegisterHotKey</c>. Registered keys are taken from the game while the app runs, so they can be rebound.
+/// Global hotkeys, matched against the key presses Raw Input reports.
 /// </summary>
-internal sealed class HotkeyManager(nint window)
+/// <remarks>
+/// <c>RegisterHotKey</c> can't be used: hotkeys registered that way don't fire while Where Winds Meet is in front, because
+/// a game can opt out of them (Raw Input's <c>RIDEV_NOHOTKEYS</c>). The trade-off is that the keys also reach the game.
+/// </remarks>
+internal sealed class HotkeyManager(RawInputObserver input)
 {
-    private readonly Dictionary<int, Action> _actions = new();
-    private int _nextId = 1;
+    // Raw Input reports the generic codes (VK_CONTROL, ...); the left / right codes are there in case a driver sends them.
+    private static readonly (ModifierKeys Modifier, int[] VirtualKeys)[] Modifiers =
+    [
+        (ModifierKeys.Control, new[] { 0x11, 0xA2, 0xA3 }),
+        (ModifierKeys.Alt, new[] { 0x12, 0xA4, 0xA5 }),
+        (ModifierKeys.Shift, new[] { 0x10, 0xA0, 0xA1 }),
+        (ModifierKeys.Windows, new[] { 0x5B, 0x5C }),
+    ];
+
+    private readonly List<Hotkey> _hotkeys = [];
 
     /// <summary>
-    /// Registers a hotkey like <c>F7</c> or <c>Ctrl+Shift+F7</c>. Returns false if the text isn't a valid hotkey or another app owns it.
+    /// Adds a hotkey like <c>F7</c> or <c>Ctrl+Shift+F7</c>. Returns false if the text isn't a valid hotkey.
     /// </summary>
     public bool Register(string gesture, Action action)
     {
-        if (!TryParse(gesture, out uint modifiers, out uint virtualKey)) return false;
+        if (!TryParse(gesture, out ModifierKeys modifiers, out int virtualKey)) return false;
 
-        int id = _nextId++;
-        if (!RegisterHotKey(window, id, modifiers | MOD_NOREPEAT, virtualKey)) return false;
-
-        _actions[id] = action;
+        _hotkeys.Add(new Hotkey(modifiers, virtualKey, action));
         return true;
     }
 
-    public void UnregisterAll()
+    public void UnregisterAll() => _hotkeys.Clear();
+
+    /// <summary>
+    /// Runs the hotkey for a key press, if there is one. Returns true if the press was a hotkey.
+    /// </summary>
+    public bool Handle(InputBinding press)
     {
-        foreach (int id in _actions.Keys) UnregisterHotKey(window, id);
-        _actions.Clear();
+        if (press.Device != InputDevice.Keyboard) return false;
+
+        ModifierKeys held = ModifierKeys.None;
+        foreach ((ModifierKeys modifier, int[] virtualKeys) in Modifiers)
+        {
+            if (virtualKeys.Any(virtualKey => input.IsHeld(InputBinding.Key(virtualKey)))) held |= modifier;
+        }
+
+        foreach (Hotkey hotkey in _hotkeys)
+        {
+            // Modifiers must match exactly, as with RegisterHotKey: F8 doesn't fire while Ctrl is held.
+            if (hotkey.VirtualKey != press.VirtualKey || hotkey.Modifiers != held) continue;
+
+            hotkey.Action();
+            return true;
+        }
+
+        return false;
     }
 
-    public void Handle(int id)
+    public static bool TryParse(string gesture, out ModifierKeys modifiers, out int virtualKey)
     {
-        if (_actions.TryGetValue(id, out Action? action)) action();
-    }
-
-    public static bool TryParse(string gesture, out uint modifiers, out uint virtualKey)
-    {
-        modifiers = 0;
+        modifiers = ModifierKeys.None;
         virtualKey = 0;
         string[] parts = gesture.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0) return false;
@@ -47,10 +73,10 @@ internal sealed class HotkeyManager(nint window)
         {
             switch (part.ToLowerInvariant())
             {
-                case "ctrl" or "control": modifiers |= MOD_CONTROL; break;
-                case "alt": modifiers |= MOD_ALT; break;
-                case "shift": modifiers |= MOD_SHIFT; break;
-                case "win": modifiers |= MOD_WIN; break;
+                case "ctrl" or "control": modifiers |= ModifierKeys.Control; break;
+                case "alt": modifiers |= ModifierKeys.Alt; break;
+                case "shift": modifiers |= ModifierKeys.Shift; break;
+                case "win": modifiers |= ModifierKeys.Windows; break;
                 default: return false;
             }
         }
@@ -58,7 +84,7 @@ internal sealed class HotkeyManager(nint window)
         // Enum.TryParse also accepts plain numbers ("7" would be Key.Pause); only key names are hotkeys.
         if (int.TryParse(parts[^1], out _)) return false;
         if (!Enum.TryParse(parts[^1], ignoreCase: true, out Key key) || key == Key.None) return false;
-        virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
+        virtualKey = KeyInterop.VirtualKeyFromKey(key);
         return virtualKey != 0;
     }
 
@@ -75,4 +101,6 @@ internal sealed class HotkeyManager(nint window)
         parts.Add(key.ToString());
         return string.Join('+', parts);
     }
+
+    private readonly record struct Hotkey(ModifierKeys Modifiers, int VirtualKey, Action Action);
 }

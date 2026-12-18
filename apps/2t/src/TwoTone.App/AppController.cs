@@ -26,6 +26,13 @@ internal sealed class AppController : IDisposable
 {
     private static readonly TimeSpan CaptureRetryDelay = TimeSpan.FromSeconds(3);
 
+    // The game drops presses made during the trigger skill's animation, so Instant presses again while the same prompt stays
+    // lit. That can't turn into plain attacks: while a slot is lit, its button casts the Varied Combo.
+    private static readonly TimeSpan InstantRetryInterval = TimeSpan.FromMilliseconds(300);
+    private const int InstantMaxPresses = 4;
+
+    private static readonly TimeSpan NoteLifetime = TimeSpan.FromSeconds(10);
+
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly long _startTimestamp = Stopwatch.GetTimestamp();
     private readonly SlotCapture _capture = new();
@@ -63,6 +70,17 @@ internal sealed class AppController : IDisposable
     private int _promptId;
     private int _promptFrames;
     private int _autoPressedPromptId = -1;
+    private int _instantPresses;
+    private TimeSpan _instantLastPressAt;
+    private bool _instantGaveUp;
+
+    // Shown under the mode indicator, so a Mode 2 that "does nothing" says why.
+    private string? _autoNote;
+    private TimeSpan _autoNoteAt;
+    private string? _lastInput;
+    private TimeSpan _lastInputAt;
+    private string? _notice;
+    private TimeSpan _noticeUntil;
 
     public AppController()
     {
@@ -254,7 +272,7 @@ internal sealed class AppController : IDisposable
 
         _tracker.OnFrame(frame);
 
-        // A new set of lit slots is a new prompt; Instant presses at most once per prompt.
+        // A new set of lit slots is a new prompt; Instant's presses are counted per prompt.
         if (!frame.AnyUnknown)
         {
             if ((frame.RedLit, frame.CyanLit) != _litSlots)
@@ -276,6 +294,9 @@ internal sealed class AppController : IDisposable
 
     private void OnPressed(InputBinding binding)
     {
+        _lastInput = InputNames.Of(binding);
+        _lastInputAt = Now;
+
         if (_settingsWindow is { IsCapturingInput: true } settings)
         {
             settings.OnInputCaptured(binding);
@@ -290,30 +311,102 @@ internal sealed class AppController : IDisposable
 
     private void TryAutoPress(bool fromVariedKey)
     {
-        if (_mode == AppMode.Advisory || !_detectionOn || !_gameInFront || !_settings.AcceptedAutoTriggerTerms) return;
-        if (_frame.AnyUnknown || _advice.Pick is not { } pick || !_frame.IsLit(pick)) return;
+        if (_mode == AppMode.Advisory) return;
 
-        // Never fight the player: if they are already pressing an attack, let theirs land.
-        if (_input.IsHeld(_settings.Inputs.Light) || _input.IsHeld(_settings.Inputs.Heavy)) return;
+        if (AutoPressBlockedBy() is { } reason)
+        {
+            // Instant checks every frame, so only an explicit Varied key press reports why nothing happened.
+            if (fromVariedKey) NoteAuto($"{InputNames.Of(_settings.Inputs.VariedKey)} pressed, but {reason}");
+            return;
+        }
 
-        // Instant presses once per lit prompt, so a dropped press can't turn into a stream of plain attacks, and only
-        // from the prompt's second frame, so a one-frame misread can never press. "On my key" presses once per Varied
-        // key press instead.
-        if (!fromVariedKey && (_autoPressedPromptId == _promptId || _promptFrames < 2)) return;
+        Combo pick = _advice.Pick!.Value;
+        if (fromVariedKey)
+        {
+            Press(pick);
+            return;
+        }
+
+        // Instant waits for the prompt's second frame, so a one-frame misread can never press.
+        if (_promptFrames < 2) return;
+
+        if (_autoPressedPromptId != _promptId)
+        {
+            _autoPressedPromptId = _promptId;
+            _instantPresses = 0;
+            _instantGaveUp = false;
+        }
+
+        if (_instantPresses >= InstantMaxPresses)
+        {
+            if (!_instantGaveUp && Now - _instantLastPressAt >= InstantRetryInterval)
+            {
+                _instantGaveUp = true;
+                NoteAuto($"No cast after {InstantMaxPresses} presses; is the game ignoring them?");
+            }
+
+            return;
+        }
+
+        if (_instantPresses > 0 && Now - _instantLastPressAt < InstantRetryInterval) return;
+
+        _instantPresses++;
+        _instantLastPressAt = Now;
+        Press(pick);
+    }
+
+    // Why Mode 2 can't press right now, or null if it can.
+    private string? AutoPressBlockedBy()
+    {
+        if (!_settings.AcceptedAutoTriggerTerms) return "Mode 2 isn't allowed in Settings";
+        if (!_detectionOn) return "detection is off";
 
         // _gameInFront is refreshed 4 times a second; right after an alt-tab the click would land in another app.
-        if (!GameWindow.IsForeground(_game)) return;
+        if (!_gameInFront || !GameWindow.IsForeground(_game)) return "the game isn't in front";
+        if (_frame.AnyUnknown) return "the HUD is hidden";
+        if (_advice.Pick is not { } pick || !_frame.IsLit(pick)) return "no Varied Combo prompt is lit";
 
-        _autoPressedPromptId = _promptId;
+        // Never fight the player: if they are already pressing an attack, let theirs land.
+        if (_input.IsHeld(_settings.Inputs.Light) || _input.IsHeld(_settings.Inputs.Heavy)) return "an attack button is held";
+        return null;
+    }
+
+    private void Press(Combo pick)
+    {
         InputBinding binding = pick == Combo.Red ? _settings.Inputs.Light : _settings.Inputs.Heavy;
+        string button = InputNames.Of(binding);
         _tracker.OnPress(pick, Now);
-        LogFile.Append(AppPaths.InputLog, $"{_mode}: pressed {InputNames.Of(binding)} for {pick} ({_advice.Reason})");
-        _ = InputInjector.PressAsync(binding);
+        LogFile.Append(AppPaths.InputLog, $"{_mode}: pressed {button} for {pick} ({_advice.Reason})");
+        NoteAuto($"Pressed {(pick == Combo.Red ? "Light" : "Heavy")} ({button})");
+        _ = PressAndReportAsync(binding);
+    }
+
+    private async Task PressAndReportAsync(InputBinding binding)
+    {
+        string? error = await InputInjector.PressAsync(binding);
+        if (error is null) return;
+
+        NoteAuto(error);
+        LogFile.Append(AppPaths.AppLog, error);
+    }
+
+    private void NoteAuto(string note)
+    {
+        _autoNote = note;
+        _autoNoteAt = Now;
+        Render();
+    }
+
+    private void ShowNotice(string notice)
+    {
+        _notice = notice;
+        _noticeUntil = Now + TimeSpan.FromSeconds(5);
+        Render();
     }
 
     private void Render()
     {
-        if (_geometry is not { } geometry || !_detectionOn || !_gameInFront)
+        if (_geometry is not { } geometry || !_gameInFront)
         {
             _overlay.Clear();
             return;
@@ -323,12 +416,26 @@ internal sealed class AppController : IDisposable
         TimeSpan remaining = DecisionEngine.BuffRemaining(_tracker.LastCast, _tracker.LastCastAt, now, _settings.Combo);
         Combo? buffFor = remaining > TimeSpan.Zero ? _tracker.LastCast?.Opposite() : null;
 
-        string? status = SlotLayout.IsSupportedAspect(geometry.ClientWidth, geometry.ClientHeight)
-            ? _captureStatus
-            : $"Only 16:9 game windows are supported (this one is {geometry.ClientWidth}×{geometry.ClientHeight}).";
+        string? status;
+        if (_notice is not null && now < _noticeUntil) status = _notice;
+        else if (!SlotLayout.IsSupportedAspect(geometry.ClientWidth, geometry.ClientHeight))
+            status = $"Only 16:9 game windows are supported (this one is {geometry.ClientWidth}×{geometry.ClientHeight}).";
+        else status = _detectionOn ? _captureStatus : null;
 
         _overlay.Render(new OverlayModel(
-            geometry, _frame, _advice, buffFor, remaining, _settings.Combo.BuffWindow, _mode, status, _lightSample, _heavySample, _settings));
+            geometry, _detectionOn, _frame, _advice, buffFor, remaining, _settings.Combo.BuffWindow, _mode, ModeDetail(now), status,
+            _lightSample, _heavySample, _settings));
+    }
+
+    // The second line of the mode indicator: what Mode 2 last did (or why it didn't), and in the debug view the last button seen.
+    private string? ModeDetail(TimeSpan now)
+    {
+        List<string> lines = [];
+        if (_mode != AppMode.Advisory && _autoNote is not null && now - _autoNoteAt < NoteLifetime)
+            lines.Add($"{_autoNote} · {(now - _autoNoteAt).TotalSeconds:0} s ago");
+        if (_settings.Overlay.ShowDetectionBoxes && _lastInput is not null)
+            lines.Add($"Last button seen: {_lastInput} · {(now - _lastInputAt).TotalSeconds:0} s ago");
+        return lines.Count == 0 ? null : string.Join('\n', lines);
     }
 
     private void ToggleDetection()
@@ -347,12 +454,23 @@ internal sealed class AppController : IDisposable
 
     private void SetMode(AppMode mode)
     {
-        if (mode != AppMode.Advisory && !_settings.AcceptedAutoTriggerTerms && !ConfirmAutoTriggerTerms()) return;
+        // No confirmation dialog here: a modal box opened from a hotkey can end up behind the fullscreen game, leaving
+        // the mode silently unchanged. Allowing Mode 2 is a checkbox in Settings instead.
+        if (mode != AppMode.Advisory && !_settings.AcceptedAutoTriggerTerms)
+        {
+            const string message = "Mode 2 is off until you tick \"Allow Mode 2\" in Settings (tray icon → Settings).";
+            ShowNotice(message);
+            _tray.ShowBalloon("TwoTone · Mode 2", message);
+            return;
+        }
 
         _mode = mode;
+        _autoNote = null;
 
         // A prompt that was already lit when Instant was switched on doesn't get pressed.
         _autoPressedPromptId = _promptId;
+        _instantPresses = InstantMaxPresses;
+        _instantGaveUp = true;
         UpdateTray();
         Render();
     }
@@ -364,22 +482,6 @@ internal sealed class AppController : IDisposable
         StopCapture();
         UpdateTray();
         Render();
-    }
-
-    private bool ConfirmAutoTriggerTerms()
-    {
-        const string message =
-            "Mode 2 presses attack buttons for you.\n\n" +
-            "Where Winds Meet's Terms of Use (section 4.5a) ban automation software that simulates player input, " +
-            "and accounts have been banned for macro tools. Use it at your own risk, and turn it off before Arena.\n\n" +
-            "Turn Mode 2 on?";
-
-        MessageBoxResult result = MessageBox.Show(
-            message, "TwoTone · Mode 2", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No, MessageBoxOptions.DefaultDesktopOnly);
-        if (result != MessageBoxResult.Yes) return false;
-
-        SaveSettings(_settings with { AcceptedAutoTriggerTerms = true });
-        return true;
     }
 
     private void RegisterHotkeys()
@@ -423,10 +525,13 @@ internal sealed class AppController : IDisposable
     private void ApplySettings(AppSettings updated)
     {
         AppSettings previous = _settings;
-
-        // The settings window edits a copy taken when it opened; the Mode 2 confirmation may have been given since.
-        updated = updated with { AcceptedAutoTriggerTerms = updated.AcceptedAutoTriggerTerms || previous.AcceptedAutoTriggerTerms };
         SaveSettings(updated);
+
+        if (!updated.AcceptedAutoTriggerTerms && _mode != AppMode.Advisory)
+        {
+            _mode = AppMode.Advisory;
+            UpdateTray();
+        }
 
         _lightFilter.Thresholds = updated.Detection;
         _heavyFilter.Thresholds = updated.Detection;

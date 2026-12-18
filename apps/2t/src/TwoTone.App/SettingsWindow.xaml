@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:ClassModifier="internal"
         Title="TwoTone settings"
-        Width="540"
+        Width="560"
+        MaxHeight="900"
         SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
@@ -21,6 +22,7 @@
         </Style>
     </Window.Resources>
 
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="18,8,18,18">
         <TextBlock Style="{StaticResource Heading}" Text="Cross-buff (Clear Law / Noble Path)" />
         <RadioButton x:Name="Buff8" GroupName="Buff" Content="8 s (Sacred Sunderpoint Tier 4 and up)" />
@@ -77,7 +79,13 @@
             <TextBox x:Name="StopHotkey" Grid.Row="2" Grid.Column="1" Margin="0,2" IsReadOnly="True" PreviewKeyDown="OnHotkeyKeyDown" />
         </Grid>
 
+        <TextBlock Style="{StaticResource Heading}" Text="Mode 2 (auto-trigger)" />
+        <TextBlock TextWrapping="Wrap" Foreground="Firebrick"
+                   Text="Mode 2 presses attack buttons for you. Where Winds Meet's Terms of Use (section 4.5a) ban automation software that simulates player input, and accounts have been banned for macro tools. Use it at your own risk, and turn it off before Arena." />
+        <CheckBox x:Name="AllowAuto" Margin="0,6,0,2" Content="Allow Mode 2 (then switch modes with the hotkey or the tray menu)" />
+
         <TextBlock Style="{StaticResource Heading}" Text="Overlay" />
+        <CheckBox x:Name="ShowModeIndicator" Content="Show the mode indicator (always shown while Mode 2 is on)" />
         <CheckBox x:Name="ShowRing" Content="Ring around the suggested HUD slot" />
         <Grid Margin="0,4,0,0">
             <Grid.ColumnDefinitions>
@@ -97,7 +105,7 @@
             <TextBlock Grid.Row="2" Text="Cue size" VerticalAlignment="Center" />
             <Slider x:Name="CueScale" Grid.Row="2" Grid.Column="1" Minimum="0.6" Maximum="1.6" Margin="0,2" />
         </Grid>
-        <CheckBox x:Name="ShowBoxes" Content="Show detection boxes and readings (debug)" />
+        <CheckBox x:Name="ShowBoxes" Content="Show detection boxes, readings and the last button seen (debug)" />
 
         <TextBlock Style="{StaticResource Heading}" Text="Capture" />
         <RadioButton x:Name="CaptureWindow" GroupName="Capture" Content="Game window (default)" />
@@ -112,4 +120,5 @@
             <Button DockPanel.Dock="Right" Content="Cancel" Width="80" Click="OnCancel" />
         </DockPanel>
     </StackPanel>
+    </ScrollViewer>
 </Window>

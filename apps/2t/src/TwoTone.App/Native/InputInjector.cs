@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using TwoTone.Core.Settings;
 using static TwoTone.App.Native.NativeMethods;
 
@@ -11,17 +12,24 @@ internal static class InputInjector
     // Games that read button state once per frame miss a click released within the same frame, so hold it for a couple of frames.
     private static readonly TimeSpan HoldTime = TimeSpan.FromMilliseconds(30);
 
-    public static async Task PressAsync(InputBinding binding)
+    /// <summary>
+    /// Presses and releases the button. Returns null on success, or why Windows refused the input.
+    /// </summary>
+    public static async Task<string?> PressAsync(InputBinding binding)
     {
-        Send(binding, down: true);
+        string? error = Send(binding, down: true);
         await Task.Delay(HoldTime);
-        Send(binding, down: false);
+
+        // Always release, even if the press failed, so a button can never be left held down.
+        return Send(binding, down: false) ?? error;
     }
 
-    private static unsafe void Send(InputBinding binding, bool down)
+    private static unsafe string? Send(InputBinding binding, bool down)
     {
         INPUT input = binding.Device == InputDevice.Mouse ? MouseInput(binding.Button, down) : KeyboardInput(binding.VirtualKey, down);
-        SendInput(1, &input, sizeof(INPUT));
+
+        // 0 means Windows blocked it, e.g. the app isn't elevated while the game is (error 5, access denied).
+        return SendInput(1, &input, sizeof(INPUT)) == 1 ? null : $"Windows refused the input (SendInput error {Marshal.GetLastPInvokeError()})";
     }
 
     private static INPUT MouseInput(MouseButton button, bool down)

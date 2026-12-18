@@ -27,6 +27,9 @@ internal partial class OverlayWindow : Window
     private static readonly Brush UnlitBrush = Frozen(Colors.White);
     private static readonly Brush UnknownBrush = Frozen(Color.FromRgb(0xFF, 0xD5, 0x4A));
     private static readonly Brush WaitingBrush = Frozen(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush AdvisoryPillBrush = Frozen(Color.FromArgb(0xB3, 0x10, 0x14, 0x18));
+    private static readonly Brush AutoPillBrush = Frozen(Color.FromArgb(0xE6, 0xC2, 0x68, 0x1D));
+    private static readonly Brush OffPillBrush = Frozen(Color.FromArgb(0xB3, 0x50, 0x50, 0x50));
 
     private nint _handle;
     private GameGeometry? _placedOver;
@@ -64,7 +67,7 @@ internal partial class OverlayWindow : Window
         RenderCue(model, width, height, scale);
         RenderRing(model, width, height, scale);
         RenderDetectionBoxes(model, width, height, scale);
-        RenderBadge(model, height, scale);
+        RenderModeIndicator(model, height, scale);
         RenderStatus(model, height, scale);
     }
 
@@ -101,7 +104,7 @@ internal partial class OverlayWindow : Window
     private void RenderCue(OverlayModel model, int width, int height, double scale)
     {
         bool waiting = model.Advice.Pick is null;
-        if (model.Advice.Reason == AdviceReason.HudHidden || (waiting && model.BuffFor is null))
+        if (!model.DetectionOn || model.Advice.Reason == AdviceReason.HudHidden || (waiting && model.BuffFor is null))
         {
             CuePlate.Visibility = Visibility.Collapsed;
             return;
@@ -163,7 +166,7 @@ internal partial class OverlayWindow : Window
 
     private void RenderRing(OverlayModel model, int width, int height, double scale)
     {
-        if (!model.Settings.Overlay.ShowRing || model.Advice.Pick is not { } pick || !model.Frame.IsLit(pick))
+        if (!model.DetectionOn || !model.Settings.Overlay.ShowRing || model.Advice.Pick is not { } pick || !model.Frame.IsLit(pick))
         {
             SlotRing.Visibility = Visibility.Collapsed;
             return;
@@ -185,7 +188,7 @@ internal partial class OverlayWindow : Window
 
     private void RenderDetectionBoxes(OverlayModel model, int width, int height, double scale)
     {
-        bool show = model.Settings.Overlay.ShowDetectionBoxes;
+        bool show = model.DetectionOn && model.Settings.Overlay.ShowDetectionBoxes;
         var layout = model.Settings.Layout;
         PlaceBox(LightBox, LightBoxLabel, show, layout.LightBox(width, height), model.Frame.Light, model.LightSample, "Light (red)", RedBrush, scale, line: 2);
         PlaceBox(HeavyBox, HeavyBoxLabel, show, layout.HeavyBox(width, height), model.Frame.Heavy, model.HeavySample, "Heavy (cyan)", CyanBrush, scale, line: 1);
@@ -217,22 +220,34 @@ internal partial class OverlayWindow : Window
         Canvas.SetTop(label, box.Y - line * label.FontSize * 1.7);
     }
 
-    private void RenderBadge(OverlayModel model, int height, double scale)
+    private void RenderModeIndicator(OverlayModel model, int height, double scale)
     {
-        if (model.Mode == AppMode.Advisory)
+        // Mode 2 always shows it: it's the reminder that the app may press buttons. The setting only hides it otherwise.
+        bool autoActive = model.DetectionOn && model.Mode != AppMode.Advisory;
+        if (!autoActive && !model.Settings.Overlay.ShowModeIndicator)
         {
-            AutoBadge.Visibility = Visibility.Collapsed;
+            ModePill.Visibility = Visibility.Collapsed;
             return;
         }
 
-        // A constant reminder that the app may press buttons, below the game's own top-right icons.
-        AutoBadgeText.Text = model.Mode == AppMode.OnKey
-            ? $"AUTO · ON {InputNames.Of(model.Settings.Inputs.VariedKey).ToUpperInvariant()}"
-            : "AUTO · INSTANT";
-        AutoBadge.RenderTransform = new ScaleTransform(scale, scale);
-        AutoBadge.Visibility = Visibility.Visible;
-        Canvas.SetRight(AutoBadge, 24 * scale);
-        Canvas.SetTop(AutoBadge, 0.10 * height);
+        (string text, Brush background) = (model.DetectionOn, model.Mode) switch
+        {
+            (false, _) => ("TwoTone · detection off", OffPillBrush),
+            (true, AppMode.OnKey) => ($"TwoTone · Mode 2: on {InputNames.Of(model.Settings.Inputs.VariedKey)}", AutoPillBrush),
+            (true, AppMode.Instant) => ("TwoTone · Mode 2: instant", AutoPillBrush),
+            _ => ("TwoTone · Mode 1: advisory", AdvisoryPillBrush),
+        };
+
+        ModePill.Background = background;
+        ModeText.Text = text;
+        ModeDetailText.Text = model.ModeDetail ?? string.Empty;
+        ModeDetailText.Visibility = model.ModeDetail is null ? Visibility.Collapsed : Visibility.Visible;
+
+        // Below the game's own top-right icons.
+        ModePill.RenderTransform = new ScaleTransform(scale, scale);
+        ModePill.Visibility = Visibility.Visible;
+        Canvas.SetRight(ModePill, 24 * scale);
+        Canvas.SetTop(ModePill, 0.10 * height);
     }
 
     private void RenderStatus(OverlayModel model, int height, double scale)

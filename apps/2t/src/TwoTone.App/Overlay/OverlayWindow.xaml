@@ -64,8 +64,11 @@
             </Grid>
         </Border>
 
-        <Border x:Name="AutoBadge" Background="#E6C2681D" CornerRadius="12" Padding="14,4" RenderTransformOrigin="1,0" Visibility="Collapsed">
-            <TextBlock x:Name="AutoBadgeText" FontSize="16" FontWeight="Bold" Foreground="White" />
+        <Border x:Name="ModePill" CornerRadius="12" Padding="14,5" RenderTransformOrigin="1,0" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="ModeText" FontSize="16" FontWeight="Bold" Foreground="White" HorizontalAlignment="Right" />
+                <TextBlock x:Name="ModeDetailText" FontSize="13" Foreground="#E6FFFFFF" HorizontalAlignment="Right" TextAlignment="Right" Visibility="Collapsed" />
+            </StackPanel>
         </Border>
 
         <Border x:Name="StatusPlate" Background="#CC101418" CornerRadius="8" Padding="12,6" Visibility="Collapsed">

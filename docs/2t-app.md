@@ -101,9 +101,11 @@ Raw Input (Light / Heavy / Varied key presses) ───────────
 | ------------------------- | ---------------------------------------------------------------------------- |
 | Mode 1: advisory (default) | Shows the cue only                                                           |
 | Mode 2: on my key         | When the player presses the Varied key (Mouse 4 by default), presses the suggested attack |
-| Mode 2: instant           | Presses the suggested attack as soon as a prompt is stable, once per prompt  |
+| Mode 2: instant           | Presses the suggested attack once a prompt has shown for 2 frames, and again every 300 ms while that prompt stays lit (up to 4 presses) |
 
-Mode 2 guards: off every time the app starts; a one-time confirmation that quotes the Terms of Use (§9); only while the game is in front (checked again right before each press, so an alt-tab can't redirect it), detection is on and both slots read normally; skipped while the player holds Light or Heavy; Instant presses once per lit prompt, and only from its second frame so a one-frame misread can't press; every press is logged to `input-log.txt`; an AUTO badge stays on screen. It uses plain `SendInput` and never tries to hide from the anti-cheat. The owner turns Mode 2 off before Arena; the app has no Arena detection, by the owner's choice.
+Mode 2 guards: off every time the app starts; can only be switched on after ticking **Allow Mode 2** in Settings, next to the Terms of Use warning (§9) (no confirmation dialog: a modal box opened from a hotkey can hide behind the fullscreen game); only while the game is in front (checked again right before each press, so an alt-tab can't redirect it), detection is on and both slots read normally; skipped while the player holds Light or Heavy; Instant starts from a prompt's second frame so a one-frame misread can't press, and its retries only happen while the slot still reads lit, where the button casts the Varied Combo rather than a plain attack; every press is logged to `input-log.txt`; the mode indicator stays on screen.
+
+Why Instant retries: the game drops presses made during the trigger skill's animation, and the prompt usually lights before that animation ends. A single press would often be lost. It uses plain `SendInput` and never tries to hide from the anti-cheat. The owner turns Mode 2 off before Arena; the app has no Arena detection, by the owner's choice.
 
 ---
 
@@ -112,11 +114,12 @@ Mode 2 guards: off every time the app starts; a one-time confirmation that quote
 - **Overlay** over the game's client area: transparent, click-through, topmost, never focused, excluded from screen capture. Sizes scale with the client height (designed at 1440 px).
   - The **cue** (top-left corner at 56% / 56% of the game area by default): a diamond in the pick's color, solid when the pick gets the bonus and hollow when it starts a new chain; LIGHT or HEAVY with the bound button; the combo name; a LETHAL chip when only one slot is lit; a bar and countdown for the waiting buff; and what to press in the current mode. With no prompt but a buff waiting, it shows WAITING with the timer.
   - A gold **ring** around the HUD slot of the pick (when that slot is lit).
-  - The **AUTO badge** (top right) whenever Mode 2 is on.
+  - The **mode indicator** (top right): "Mode 1: advisory", "Mode 2: on Mouse 4" or "Mode 2: instant" (amber), or "detection off". Its second line shows what Mode 2 last did or why it didn't press (e.g. "Mouse 4 pressed, but no Varied Combo prompt is lit", "Windows refused the input (SendInput error 5)"), and in the debug view the last button Raw Input saw. "Show the mode indicator" in Settings hides it, except while Mode 2 is on.
+  - A short **notice** on the status line, e.g. when Mode 2 is requested before it's allowed.
   - A **status line** (top left) for problems: unsupported aspect ratio, capture failure.
   - Debug: the two **detection boxes** with their state and shares.
 - **Tray icon**: status tooltip, detection toggle, mode switch, settings, data folder, quit.
-- **Settings window**: buff window (5 / 8 s), chain starter, Light / Heavy / Varied key bindings (captured by pressing them, mouse side buttons included), hotkeys, cue position and size, ring, detection boxes, capture method, debug recorder. Thresholds and slot coordinates are only in the JSON file.
+- **Settings window**: buff window (5 / 8 s), chain starter, Light / Heavy / Varied key bindings (captured by pressing them, mouse side buttons included), hotkeys, Allow Mode 2 (with the Terms of Use warning), mode indicator, cue position and size, ring, detection boxes, capture method, debug recorder. Thresholds and slot coordinates are only in the JSON file.
 
 ### 4.1 Hotkeys (rebindable)
 

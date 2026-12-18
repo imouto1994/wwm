@@ -74,6 +74,8 @@ internal partial class SettingsWindow : Window
         ModeHotkey.Text = settings.Hotkeys.CycleMode;
         StopHotkey.Text = settings.Hotkeys.StopAll;
 
+        AllowAuto.IsChecked = settings.AcceptedAutoTriggerTerms;
+        ShowModeIndicator.IsChecked = settings.Overlay.ShowModeIndicator;
         ShowRing.IsChecked = settings.Overlay.ShowRing;
         CueX.Value = settings.Overlay.CueX;
         CueY.Value = settings.Overlay.CueY;
@@ -145,8 +147,10 @@ internal partial class SettingsWindow : Window
                 CycleMode = ModeHotkey.Text.Trim(),
                 StopAll = StopHotkey.Text.Trim(),
             },
+            AcceptedAutoTriggerTerms = AllowAuto.IsChecked == true,
             Overlay = _original.Overlay with
             {
+                ShowModeIndicator = ShowModeIndicator.IsChecked == true,
                 ShowRing = ShowRing.IsChecked == true,
                 CueX = CueX.Value,
                 CueY = CueY.Value,

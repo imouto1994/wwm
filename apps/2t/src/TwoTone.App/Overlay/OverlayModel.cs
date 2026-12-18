@@ -9,16 +9,20 @@ namespace TwoTone.App.Overlay;
 /// <summary>
 /// Everything the overlay draws for one refresh.
 /// </summary>
+/// <param name="DetectionOn">When off, only the mode indicator and the status line are drawn.</param>
 /// <param name="BuffFor">The color the waiting cross-buff boosts, or null when no buff is waiting.</param>
-/// <param name="Status">A problem to show (unsupported aspect ratio, capture failure), or null.</param>
+/// <param name="ModeDetail">Second line of the mode indicator (Mode 2's last action, the last button seen), or null.</param>
+/// <param name="Status">A message to show (unsupported aspect ratio, capture failure, a short notice), or null.</param>
 internal sealed record OverlayModel(
     GameGeometry Geometry,
+    bool DetectionOn,
     PromptFrame Frame,
     Advice Advice,
     Combo? BuffFor,
     TimeSpan BuffRemaining,
     TimeSpan BuffWindow,
     AppMode Mode,
+    string? ModeDetail,
     string? Status,
     SlotSample LightSample,
     SlotSample HeavySample,

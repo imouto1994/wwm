@@ -39,7 +39,9 @@ public sealed record AppSettings
 
     public OverlaySettings Overlay { get; init; } = new();
 
-    /// <summary>Set once the user confirmed the Terms of Use warning that guards Mode 2.</summary>
+    /// <summary>
+    /// "Allow Mode 2" in Settings, next to the Terms of Use warning. Mode 2 can't be switched on without it.
+    /// </summary>
     public bool AcceptedAutoTriggerTerms { get; init; }
 
     /// <summary>Saves the slot crops and per-frame readings, for tuning and bug reports.</summary>
@@ -83,6 +85,9 @@ public sealed record OverlaySettings
 
     /// <summary>Draw a ring around the HUD slot of the suggested combo.</summary>
     public bool ShowRing { get; init; } = true;
+
+    /// <summary>Show which mode is active in the top-right corner. Mode 2 always shows it, whatever this says.</summary>
+    public bool ShowModeIndicator { get; init; } = true;
 
     /// <summary>Debug view: draw the two detection boxes and their live readings.</summary>
     public bool ShowDetectionBoxes { get; init; }

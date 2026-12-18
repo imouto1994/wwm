@@ -38,6 +38,12 @@ public sealed record DetectionThresholds
     /// <summary>...and stays lit until the share drops below this one, so a flickering edge can't toggle it.</summary>
     public double LitOff { get; init; } = 0.15;
 
+    /// <summary>
+    /// A slot that isn't lit but shows at least this share of prompt color is fading in or out (a cross-fade measured
+    /// 10–23% before turning lit); a plainly unlit slot shows 0%.
+    /// </summary>
+    public double FadeMinShare { get; init; } = 0.05;
+
     /// <summary>Share of grey pixels needed to call a slot unlit. Anything that is neither lit nor this grey is unknown.</summary>
     public double UnlitMinGrey { get; init; } = 0.50;
 

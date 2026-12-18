@@ -47,7 +47,8 @@ internal sealed class SlotCapture : IDisposable
         set => _thresholds = value;
     }
 
-    public void Start(nint window, CaptureMethod method, SlotLayout layout, GameGeometry geometry, int fps)
+    /// <param name="maxFps">Frames per second to capture at most, or 0 to read every frame as it arrives.</param>
+    public void Start(nint window, CaptureMethod method, SlotLayout layout, GameGeometry geometry, int maxFps)
     {
         Stop();
 
@@ -56,7 +57,7 @@ internal sealed class SlotCapture : IDisposable
         try
         {
             capture = method == CaptureMethod.Window ? _service.GetWindowCapture(window) : _service.GetScreenCapture(FindDisplay(geometry));
-            var session = new Session(capture, window, method, layout, geometry);
+            var session = new Session(capture, window, method, layout, geometry, maxFps);
             (CaptureRegion light, CaptureRegion heavy) = Regions(session);
             session.LightZone = capture.RegisterCaptureZone(light);
             session.HeavyZone = capture.RegisterCaptureZone(heavy);
@@ -64,7 +65,8 @@ internal sealed class SlotCapture : IDisposable
             capture.Updated += (_, e) => OnUpdated(session, e);
             capture.DisplayChanged += (_, _) => OnDisplayChanged(session);
 
-            session.Loop = new ScreenCaptureLoop(capture, fps);
+            // Without a target rate the loop waits for each new frame and wakes as soon as it arrives.
+            session.Loop = new ScreenCaptureLoop(capture, maxFps > 0 ? (double)maxFps : null);
             _session = session;
             session.Loop.Start();
         }
@@ -87,7 +89,7 @@ internal sealed class SlotCapture : IDisposable
         // A monitor capture belongs to one display; a game moved to another monitor needs a new capture.
         if (session.Method == CaptureMethod.Monitor && !Contains(session.Capture.Display, geometry))
         {
-            Start(session.Window, session.Method, session.Layout, geometry, (int)(session.Loop?.TargetFrameRate ?? 60));
+            Start(session.Window, session.Method, session.Layout, geometry, session.MaxFps);
             return;
         }
 
@@ -214,7 +216,7 @@ internal sealed class SlotCapture : IDisposable
         return centerX >= display.X && centerX < display.X + display.Width && centerY >= display.Y && centerY < display.Y + display.Height;
     }
 
-    private sealed class Session(IScreenCapture capture, nint window, CaptureMethod method, SlotLayout layout, GameGeometry geometry)
+    private sealed class Session(IScreenCapture capture, nint window, CaptureMethod method, SlotLayout layout, GameGeometry geometry, int maxFps)
     {
         // Written by the UI thread and the capture thread; a lock keeps the six fields of the struct from tearing.
         private readonly Lock _geometryLock = new();
@@ -227,6 +229,8 @@ internal sealed class SlotCapture : IDisposable
         public CaptureMethod Method { get; } = method;
 
         public SlotLayout Layout { get; } = layout;
+
+        public int MaxFps { get; } = maxFps;
 
         public ICaptureZone? LightZone { get; set; }
 

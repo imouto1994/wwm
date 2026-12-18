@@ -25,7 +25,11 @@ public sealed record AppSettings
 
     public CaptureMethod CaptureMethod { get; init; } = CaptureMethod.Window;
 
-    public int CaptureFps { get; init; } = 60;
+    /// <summary>
+    /// Caps how many frames per second are captured, or 0 for every frame the game shows. A cap sleeps on the coarse
+    /// Windows timer, which adds 15–30 ms before a new prompt is seen; without one, each frame is read as it arrives.
+    /// </summary>
+    public int MaxCaptureFps { get; init; }
 
     public ComboSettings Combo { get; init; } = new();
 

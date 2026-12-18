@@ -31,8 +31,9 @@ internal sealed class AppController : IDisposable
     private static readonly TimeSpan InstantRetryInterval = TimeSpan.FromMilliseconds(300);
     private const int InstantMaxPresses = 4;
 
-    // While a prompt fades in or out, the saturated red crosses the threshold a few frames before or after the pale cyan,
-    // so for a moment a normal prompt looks like Lethal's single lit slot. A lone lit slot only counts after this long.
+    // While a prompt fades in or out, one slot can cross the threshold a frame or two before the other, so for a moment a
+    // normal prompt looks like Lethal's single lit slot. A lone lit slot waits, at most this long, while the other slot
+    // is still mid-fade; in Lethal the other slot is plainly unlit, so there is no wait.
     private static readonly TimeSpan SingleLitSettle = TimeSpan.FromMilliseconds(250);
 
     // Players press the Varied key during the trigger skill, before the prompt lights, just as the game buffers the real
@@ -228,7 +229,7 @@ internal sealed class AppController : IDisposable
         // A failing capture (e.g. a window Windows refuses) retries every few seconds instead of four times a second.
         if (Now < _captureRetryAt) return;
 
-        _capture.Start(_game, _settings.CaptureMethod, _settings.Layout, geometry, _settings.CaptureFps);
+        _capture.Start(_game, _settings.CaptureMethod, _settings.Layout, geometry, _settings.MaxCaptureFps);
         if (!_capture.IsRunning) _captureRetryAt = Now + CaptureRetryDelay;
     }
 
@@ -295,7 +296,9 @@ internal sealed class AppController : IDisposable
         // While a lone lit slot settles, keep the previous pick only if its slot is still lit (e.g. red during a fade-out),
         // otherwise suggest nothing, so the cue and ring don't jump to the slot that happened to cross the threshold first.
         // Mode 2 doesn't press while settling (see AutoPressBlockedBy).
-        _settling = !frame.AnyUnknown && frame.SingleLit && frame.At - _litSlotsSince < SingleLitSettle;
+        SlotSample other = frame.RedLit ? _heavySample : _lightSample;
+        _settling = !frame.AnyUnknown && frame.SingleLit && other.ColorShare >= _settings.Detection.FadeMinShare &&
+            frame.At - _litSlotsSince < SingleLitSettle;
         _advice = !_settling ? decided
             : previousAdvice.Pick is { } kept && frame.IsLit(kept) ? previousAdvice
             : new Advice(null, false, AdviceReason.NoPrompt);
@@ -397,7 +400,7 @@ internal sealed class AppController : IDisposable
 
         _instantPresses++;
         _instantLastPressAt = Now;
-        Press(pick);
+        Press(pick, _instantPresses);
     }
 
     // Why Mode 2 can't press right now, or null if it can.
@@ -416,14 +419,19 @@ internal sealed class AppController : IDisposable
         return null;
     }
 
-    private void Press(Combo pick)
+    /// <param name="attempt">Instant's press number for this prompt; shown so a game that ignores the first press is visible.</param>
+    private void Press(Combo pick, int attempt = 1)
     {
         InputBinding binding = pick == Combo.Red ? _settings.Inputs.Light : _settings.Inputs.Heavy;
-        string button = InputNames.Of(binding);
-        _tracker.OnPress(pick, Now);
-        LogFile.Append(AppPaths.InputLog, $"{_mode}: pressed {button} for {pick} ({_advice.Reason})");
-        NoteAuto($"Pressed {(pick == Combo.Red ? "Light" : "Heavy")} ({button})");
+
+        // The input goes out before the log write and the overlay update, which would only delay it.
         _ = PressAndReportAsync(binding);
+        _tracker.OnPress(pick, Now);
+
+        string button = InputNames.Of(binding);
+        string attemptText = attempt > 1 ? $" · try {attempt}" : string.Empty;
+        LogFile.Append(AppPaths.InputLog, $"{_mode}: pressed {button} for {pick} ({_advice.Reason}){attemptText}");
+        NoteAuto($"Pressed {(pick == Combo.Red ? "Light" : "Heavy")} ({button}){attemptText}");
     }
 
     private async Task PressAndReportAsync(InputBinding binding)
@@ -581,7 +589,7 @@ internal sealed class AppController : IDisposable
         if (_hotkeyProblem is not null) _tray.ShowBalloon("TwoTone hotkeys", _hotkeyProblem);
 
         bool captureChanged = previous.CaptureMethod != updated.CaptureMethod || previous.Layout != updated.Layout ||
-            previous.CaptureFps != updated.CaptureFps || previous.ProcessName != updated.ProcessName;
+            previous.MaxCaptureFps != updated.MaxCaptureFps || previous.ProcessName != updated.ProcessName;
         if (captureChanged)
         {
             StopCapture();

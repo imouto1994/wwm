@@ -60,7 +60,7 @@ Sources: in-game tooltips via [Where Guilds Meet](https://www.whereguildsmeet.or
 ## 3. How it works
 
 ```
-ScreenCapture.NET (window capture, 2 zones, 60 fps) --SlotSampler--> color/grey shares --SlotFilter--> slot states
+ScreenCapture.NET (window capture, 2 zones, every frame) --SlotSampler--> color/grey shares --SlotFilter--> slot states
                                                                                                 │
 Raw Input (Light / Heavy / Varied key presses) ───────────────────────────────────> ComboTracker (last cast + when)
                                                                                                 │
@@ -104,11 +104,13 @@ Raw Input (Light / Heavy / Varied key presses) ───────────
 | Mode 2: on my key         | When the player presses the Varied key (Mouse 4 by default), presses the suggested attack. A press made up to 1 s before the prompt lights waits for it, since players press during the trigger skill |
 | Mode 2: instant           | Presses the suggested attack once a prompt has shown for 2 frames, and again every 300 ms while that prompt stays lit (up to 4 presses) |
 
-Mode 2 guards: off every time the app starts; can only be switched on after ticking **Allow Mode 2** in Settings, next to the Terms of Use warning (§9) (no confirmation dialog: a modal box opened from a hotkey can hide behind the fullscreen game); only while the game is in front (checked again right before each press, so an alt-tab can't redirect it), detection is on and both slots read normally; skipped while the player holds Light or Heavy; Instant starts from a prompt's second frame so a one-frame misread can't press, and its retries only happen while the slot still reads lit, where the button casts the Varied Combo rather than a plain attack; every press is logged to `input-log.txt`; the mode indicator stays on screen.
+Mode 2 guards: off every time the app starts; can only be switched on after ticking **Allow Mode 2** in Settings, next to the Terms of Use warning (§9) (no confirmation dialog: a modal box opened from a hotkey can hide behind the fullscreen game); only while the game is in front (checked again right before each press, so an alt-tab can't redirect it), detection is on and both slots read normally; skipped while the player holds Light or Heavy; Instant starts from a prompt's second frame so a one-frame misread can't press, and its retries only happen while the slot still reads lit, where the button casts the Varied Combo rather than a plain attack; every press is logged to `input-log.txt`; the mode indicator stays on screen. It uses plain `SendInput` and never tries to hide from the anti-cheat. The owner turns Mode 2 off before Arena; the app has no Arena detection, by the owner's choice.
 
 Why Instant retries: the game drops presses made during the trigger skill's animation, and the prompt usually lights before that animation ends. A single press would often be lost.
 
-**A lone lit slot settles for 250 ms.** While a prompt fades in or out, the saturated red crosses the threshold a few frames before or after the pale cyan, so a normal prompt briefly looks like Lethal's single lit slot and the cue and ring would jump to it. For the first 250 ms of a single lit slot the app keeps the previous pick if its slot is still lit, otherwise suggests nothing, and Mode 2 doesn't press (a Varied key press waits). In Lethal this only delays the suggestion by 250 ms. It uses plain `SendInput` and never tries to hide from the anti-cheat. The owner turns Mode 2 off before Arena; the app has no Arena detection, by the owner's choice.
+**A lone lit slot waits while the other slot is mid-fade.** While a prompt fades in or out, one slot can cross the threshold a frame or two before the other, so a normal prompt briefly looks like Lethal's single lit slot and the cue and ring would jump to it. A mid-fade slot shows some prompt color without being lit (a cross-fade measured 10–23%), while a plainly unlit slot shows 0%. So while the other slot shows at least 5% (`FadeMinShare`), for at most 250 ms, the app keeps the previous pick if its slot is still lit, otherwise suggests nothing, and Mode 2 doesn't press (a Varied key press waits). In Lethal the other slot is plainly unlit, so there is no wait.
+
+**Latency.** The capture reads every frame as Windows Graphics Capture delivers it (`MaxCaptureFps` 0); a frame-rate cap would sleep on the coarse Windows timer and see a new prompt 15–30 ms later. Both slots cross the lit threshold about 30% into the prompt's fade-in. Instant then needs the prompt's second frame, and a press is sent before anything is logged or drawn. What's left is the game's own animation: if it drops the first press, Instant presses again 300 ms later, and the mode indicator shows "try 2".
 
 ---
 

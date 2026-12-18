@@ -52,7 +52,7 @@ public static class SettingsStore
     private static AppSettings Normalize(AppSettings s) => s with
     {
         ProcessName = string.IsNullOrWhiteSpace(s.ProcessName) ? new AppSettings().ProcessName : s.ProcessName,
-        CaptureFps = Math.Clamp(s.CaptureFps, 10, 240),
+        MaxCaptureFps = s.MaxCaptureFps <= 0 ? 0 : Math.Clamp(s.MaxCaptureFps, 10, 1000),
         Combo = s.Combo is null
             ? new ComboSettings()
             : s.Combo with

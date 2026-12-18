@@ -26,21 +26,15 @@ internal sealed class AppController : IDisposable
 {
     private static readonly TimeSpan CaptureRetryDelay = TimeSpan.FromSeconds(3);
 
-    // The game drops presses made during the trigger skill's animation, so Instant presses again while the same prompt stays
-    // lit. That can't turn into plain attacks: while a slot is lit, its button casts the Varied Combo.
+    // The game drops presses made during the trigger skill's animation, so Instant presses again while the pick's slot stays
+    // lit and no cast was seen. That can't turn into plain attacks: while a slot is lit, its button casts the Varied Combo.
     private static readonly TimeSpan InstantRetryInterval = TimeSpan.FromMilliseconds(300);
     private const int InstantMaxPresses = 4;
 
-    // While a prompt fades in or out, one slot can cross the threshold a frame or two before the other, so for a moment a
-    // normal prompt looks like Lethal's single lit slot. A lone lit slot waits, at most this long, while the other slot
-    // is still mid-fade; in Lethal the other slot is plainly unlit, so there is no wait.
+    // While a prompt fades in, red usually crosses the threshold several frames before the pale cyan, so a normal prompt
+    // briefly looks like Lethal's single lit slot. A lone lit slot that isn't the expected pick waits this long for the
+    // other slot before it's taken as Lethal's forced color. One that is the expected pick needs no wait.
     private static readonly TimeSpan SingleLitSettle = TimeSpan.FromMilliseconds(250);
-
-    // Players press the Varied key during the trigger skill, before the prompt lights, just as the game buffers the real
-    // combo. Such a press waits this long for a prompt.
-    private static readonly TimeSpan VariedKeyBuffer = TimeSpan.FromSeconds(1);
-
-    private const string NoPromptLit = "no Varied Combo prompt is lit";
 
     private static readonly TimeSpan NoteLifetime = TimeSpan.FromSeconds(10);
 
@@ -80,10 +74,9 @@ internal sealed class AppController : IDisposable
     private (bool Red, bool Cyan) _litSlots;
     private TimeSpan _litSlotsSince;
     private bool _settling;
-    private TimeSpan? _variedKeyPressedAt;
-    private int _promptId;
     private int _promptFrames;
-    private int _autoPressedPromptId = -1;
+
+    // Instant's presses since the last cast was seen or every slot went dark.
     private int _instantPresses;
     private TimeSpan _instantLastPressAt;
     private bool _instantGaveUp;
@@ -275,36 +268,37 @@ internal sealed class AppController : IDisposable
         Advice previousAdvice = _advice;
         _frame = frame;
 
-        _tracker.OnFrame(frame);
+        Combo? cast = _tracker.OnFrame(frame);
 
-        // A new set of lit slots is a new prompt; Instant's presses are counted per prompt.
-        if (!frame.AnyUnknown)
+        // Instant counts its presses until the prompt is used (a cast) or gone (every slot dark), not per set of lit
+        // slots: a slot that lights a few frames late or fades a few frames late must not get a second press.
+        if (cast is not null || (!frame.AnyUnknown && !frame.AnyLit))
         {
-            if ((frame.RedLit, frame.CyanLit) != _litSlots)
-            {
-                _litSlots = (frame.RedLit, frame.CyanLit);
-                _litSlotsSince = frame.At;
-                _promptId++;
-                _promptFrames = 0;
-            }
-
-            _promptFrames++;
+            _instantPresses = 0;
+            _instantGaveUp = false;
         }
 
-        Advice decided = DecisionEngine.Decide(frame, _tracker.LastCast, _tracker.LastCastAt, frame.At, _settings.Combo);
+        if (!frame.AnyUnknown && (frame.RedLit, frame.CyanLit) != _litSlots)
+        {
+            _litSlots = (frame.RedLit, frame.CyanLit);
+            _litSlotsSince = frame.At;
+            _promptFrames = 0;
+        }
 
-        // While a lone lit slot settles, keep the previous pick only if its slot is still lit (e.g. red during a fade-out),
+        if (!frame.AnyUnknown) _promptFrames++;
+
+        Advice decided = DecisionEngine.Decide(frame, _tracker.LastCast, _tracker.LastCastAt, frame.At, _settings.Combo);
+        Combo next = DecisionEngine.NextPick(_tracker.LastCast, _tracker.LastCastAt, frame.At, _settings.Combo);
+
+        // While a lone lit slot that isn't the expected pick settles, keep the previous pick only if its slot is still lit,
         // otherwise suggest nothing, so the cue and ring don't jump to the slot that happened to cross the threshold first.
-        // Mode 2 doesn't press while settling (see AutoPressBlockedBy).
-        SlotSample other = frame.RedLit ? _heavySample : _lightSample;
-        _settling = !frame.AnyUnknown && frame.SingleLit && other.ColorShare >= _settings.Detection.FadeMinShare &&
-            frame.At - _litSlotsSince < SingleLitSettle;
+        // Mode 2 doesn't press it while settling (see AutoPressBlockedBy).
+        _settling = !frame.AnyUnknown && frame.SingleLit && !frame.IsLit(next) && frame.At - _litSlotsSince < SingleLitSettle;
         _advice = !_settling ? decided
             : previousAdvice.Pick is { } kept && frame.IsLit(kept) ? previousAdvice
             : new Advice(null, false, AdviceReason.NoPrompt);
 
         if (_mode == AppMode.Instant) TryInstantPress();
-        else if (_mode == AppMode.OnKey) TryBufferedVariedKey();
 
         bool changed = previous.Light != frame.Light || previous.Heavy != frame.Heavy || previousAdvice != _advice;
         if (changed || _settings.Overlay.ShowDetectionBoxes) Render();
@@ -330,42 +324,24 @@ internal sealed class AppController : IDisposable
         if (_mode == AppMode.OnKey && binding == _settings.Inputs.VariedKey) OnVariedKey();
     }
 
+    // The Varied key presses right away, never waiting for detection: with a prompt up it follows the prompt (which may be
+    // Lethal's forced color); before the prompt shows, or while a lone slot settles, it presses the expected pick, which
+    // the game buffers just like the player's own early press.
     private void OnVariedKey()
     {
-        string key = InputNames.Of(_settings.Inputs.VariedKey);
-        switch (AutoPressBlockedBy())
+        if (AutoPressBlockedBy(needsPrompt: false) is { } reason)
         {
-            case null:
-                _variedKeyPressedAt = null;
-                Press(_advice.Pick!.Value);
-                break;
-            case NoPromptLit:
-                _variedKeyPressedAt = Now;
-                NoteAuto($"{key} pressed, waiting for a Varied Combo prompt");
-                break;
-            case { } reason:
-                NoteAuto($"{key} pressed, but {reason}");
-                break;
-        }
-    }
-
-    // A Varied key press made shortly before the prompt lit (or settled) presses once the prompt is there.
-    private void TryBufferedVariedKey()
-    {
-        if (_variedKeyPressedAt is not { } pressedAt) return;
-
-        if (Now - pressedAt > VariedKeyBuffer)
-        {
-            _variedKeyPressedAt = null;
-            NoteAuto($"{InputNames.Of(_settings.Inputs.VariedKey)} pressed, but no Varied Combo prompt lit within {VariedKeyBuffer.TotalSeconds:0} s");
+            NoteAuto($"{InputNames.Of(_settings.Inputs.VariedKey)} pressed, but {reason}");
             return;
         }
 
-        // Like Instant, wait for the prompt's second frame, so a one-frame misread can never press.
-        if (_promptFrames < 2 || AutoPressBlockedBy() is not null) return;
+        if (!_settling && _advice.Pick is { } shown && _frame.IsLit(shown))
+        {
+            Press(shown);
+            return;
+        }
 
-        _variedKeyPressedAt = null;
-        Press(_advice.Pick!.Value);
+        Press(DecisionEngine.NextPick(_tracker.LastCast, _tracker.LastCastAt, Now, _settings.Combo), "before the prompt lit");
     }
 
     private void TryInstantPress()
@@ -377,13 +353,6 @@ internal sealed class AppController : IDisposable
 
         // Instant waits for the prompt's second frame, so a one-frame misread can never press.
         if (_promptFrames < 2) return;
-
-        if (_autoPressedPromptId != _promptId)
-        {
-            _autoPressedPromptId = _promptId;
-            _instantPresses = 0;
-            _instantGaveUp = false;
-        }
 
         if (_instantPresses >= InstantMaxPresses)
         {
@@ -400,27 +369,30 @@ internal sealed class AppController : IDisposable
 
         _instantPresses++;
         _instantLastPressAt = Now;
-        Press(pick, _instantPresses);
+        Press(pick, _instantPresses > 1 ? $"try {_instantPresses}" : null);
     }
 
     // Why Mode 2 can't press right now, or null if it can.
-    private string? AutoPressBlockedBy()
+    private string? AutoPressBlockedBy(bool needsPrompt = true)
     {
         if (!_settings.AcceptedAutoTriggerTerms) return "Mode 2 isn't allowed in Settings";
         if (!_detectionOn) return "detection is off";
 
         // _gameInFront is refreshed 4 times a second; right after an alt-tab the click would land in another app.
         if (!_gameInFront || !GameWindow.IsForeground(_game)) return "the game isn't in front";
+
+        // A hidden HUD means a menu, the map or a cutscene, where an attack button would click something instead.
         if (_frame.AnyUnknown) return "the HUD is hidden";
-        if (_settling || _advice.Pick is not { } pick || !_frame.IsLit(pick)) return NoPromptLit;
+        if (needsPrompt && (_settling || _advice.Pick is not { } pick || !_frame.IsLit(pick))) return "no Varied Combo prompt is lit";
 
         // Never fight the player: if they are already pressing an attack, let theirs land.
         if (_input.IsHeld(_settings.Inputs.Light) || _input.IsHeld(_settings.Inputs.Heavy)) return "an attack button is held";
         return null;
     }
 
-    /// <param name="attempt">Instant's press number for this prompt; shown so a game that ignores the first press is visible.</param>
-    private void Press(Combo pick, int attempt = 1)
+    /// <param name="detail">Shown after the press in the mode indicator and the log, e.g. Instant's "try 2", so a game that
+    /// ignores the first press is visible.</param>
+    private void Press(Combo pick, string? detail = null)
     {
         InputBinding binding = pick == Combo.Red ? _settings.Inputs.Light : _settings.Inputs.Heavy;
 
@@ -429,9 +401,9 @@ internal sealed class AppController : IDisposable
         _tracker.OnPress(pick, Now);
 
         string button = InputNames.Of(binding);
-        string attemptText = attempt > 1 ? $" · try {attempt}" : string.Empty;
-        LogFile.Append(AppPaths.InputLog, $"{_mode}: pressed {button} for {pick} ({_advice.Reason}){attemptText}");
-        NoteAuto($"Pressed {(pick == Combo.Red ? "Light" : "Heavy")} ({button}){attemptText}");
+        string suffix = detail is null ? string.Empty : $" · {detail}";
+        LogFile.Append(AppPaths.InputLog, $"{_mode}: pressed {button} for {pick} ({_advice.Reason}){suffix}");
+        NoteAuto($"Pressed {(pick == Combo.Red ? "Light" : "Heavy")} ({button}){suffix}");
     }
 
     private async Task PressAndReportAsync(InputBinding binding)
@@ -519,10 +491,8 @@ internal sealed class AppController : IDisposable
 
         _mode = mode;
         _autoNote = null;
-        _variedKeyPressedAt = null;
 
-        // A prompt that was already lit when Instant was switched on doesn't get pressed.
-        _autoPressedPromptId = _promptId;
+        // A prompt that was already lit when Instant was switched on doesn't get pressed; the next one does.
         _instantPresses = InstantMaxPresses;
         _instantGaveUp = true;
         UpdateTray();
@@ -533,7 +503,6 @@ internal sealed class AppController : IDisposable
     {
         _detectionOn = false;
         _mode = AppMode.Advisory;
-        _variedKeyPressedAt = null;
         StopCapture();
         UpdateTray();
         Render();

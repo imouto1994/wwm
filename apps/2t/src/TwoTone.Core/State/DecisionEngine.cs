@@ -57,6 +57,13 @@ public static class DecisionEngine
     }
 
     /// <summary>
+    /// The combo the next prompt should get, known before any prompt shows: the opposite of the last cast while its buff
+    /// is up, otherwise the chain starter. In Lethal the game lights exactly that opposite color, so it matches there too.
+    /// </summary>
+    public static Combo NextPick(Combo? lastCast, TimeSpan lastCastAt, TimeSpan now, ComboSettings settings) =>
+        BuffWaitingFor(lastCast, lastCastAt, now, settings) ?? settings.ChainStarter;
+
+    /// <summary>
     /// The color the last cast's buff boosts, while it still counts (the safety margin is taken off its end).
     /// </summary>
     public static Combo? BuffWaitingFor(Combo? lastCast, TimeSpan lastCastAt, TimeSpan now, ComboSettings settings)

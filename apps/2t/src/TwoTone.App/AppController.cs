@@ -120,6 +120,7 @@ internal sealed class AppController : IDisposable
         _tray.OpenFolderRequested += OpenDataFolder;
         _tray.QuitRequested += () => Application.Current.Shutdown();
 
+        _overlay.SetHiddenFromCapture(_settings.CaptureMethod == CaptureMethod.Monitor);
         _overlay.Show();
         _watchTimer.Start();
         _renderTimer.Start();
@@ -535,6 +536,7 @@ internal sealed class AppController : IDisposable
             _captureRetryAt = TimeSpan.Zero;
         }
 
+        _overlay.SetHiddenFromCapture(updated.CaptureMethod == CaptureMethod.Monitor);
         Watch();
     }
 

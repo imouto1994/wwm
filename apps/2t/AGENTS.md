@@ -29,13 +29,14 @@ The decision: while the buff is up, the opposite of the last cast; when no buff 
 - `src/TwoTone.App/AppController.cs` - wires capture, Raw Input, hotkeys, tracker, decision, overlay and tray. **All state lives on the UI thread.**
 - `src/TwoTone.App/Capture/SlotCapture.cs` - ScreenCapture.NET window (or monitor) capture with two zones, measured on the capture thread and posted to the UI thread. `DebugRecorder` writes readings and BMP crops.
 - `src/TwoTone.App/Native/` - `NativeMethods` (hand-written `LibraryImport`, 64-bit layouts), `RawInputObserver`, `InputInjector`, `HotkeyManager`.
-- `src/TwoTone.App/Overlay/` - `OverlayWindow` (transparent, click-through, topmost, excluded from capture) and `OverlayModel`.
+- `src/TwoTone.App/Overlay/` - `OverlayWindow` (transparent, click-through, topmost; excluded from capture only with the monitor capture method, so screenshots show it otherwise) and `OverlayModel`.
 - `src/TwoTone.App/SettingsWindow.xaml`, `TrayIcon.cs`, `App.xaml` - the rest of the UI. There is no main window.
 
 ## Invariants that are easy to get wrong
 
 - **Unknown is never "dark".** A slot that is neither lit nor the grey unlit diamond is `Unknown` (menu, map, cutscene, death screen). It must pause tracking, hide the cue and block Mode 2. Never let it count as a slot going dark, or a click in a menu becomes a cast.
 - **A cast is attributed on the dark frame, not the press.** The cast is the latest Light/Heavy press from the last 2 s whose color the prompt offered, including a press made before the prompt showed (players buffer the combo during the trigger skill). Its time is the frame where a lit slot went dark (when the combo started and the buff was granted). Don't require the press to happen while the slot reads lit, and don't use a fixed window after the press: buffered presses land on both sides.
+- **One slot going dark while the other stays lit is a misread** (`ComboTracker.IsMisread`), unless the lit one only just lit up (Lethal handing over). Counting a pale-cyan flicker as a cast made the app suggest red over and over.
 - **Lit is accepted on the first frame**, unlit and unknown after `StableFrames`. A buffered combo can light its slot for a frame or two; don't debounce lit.
 - **Both slots go dark on any cast** (the owner checked), which is why presses, not slots, say which combo was cast.
 - **The buff timer is the only reset.** No special case when Lethal ends: the owner confirmed the buff carries over. A repeated color restarts the timer for the other color.

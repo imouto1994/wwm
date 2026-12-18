@@ -27,7 +27,7 @@ internal sealed class DebugRecorder : IDisposable
         _folder = Path.Combine(recordingsFolder, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
         Directory.CreateDirectory(Path.Combine(_folder, "crops"));
         _readings = new StreamWriter(Path.Combine(_folder, "readings.csv"), append: false, Encoding.UTF8);
-        _readings.WriteLine("ms,light_red_share,light_grey_share,heavy_cyan_share,heavy_grey_share");
+        _readings.WriteLine("ms,light_red_share,light_grey_share,light_hue,light_sat,heavy_cyan_share,heavy_grey_share,heavy_hue,heavy_sat");
     }
 
     public string Folder => _folder;
@@ -38,7 +38,7 @@ internal sealed class DebugRecorder : IDisposable
         {
             _readings?.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"{Milliseconds(timestamp)},{light.ColorShare:F3},{light.GreyShare:F3},{heavy.ColorShare:F3},{heavy.GreyShare:F3}"));
+                $"{Milliseconds(timestamp)},{Columns(light)},{Columns(heavy)}"));
         }
     }
 
@@ -65,6 +65,9 @@ internal sealed class DebugRecorder : IDisposable
     }
 
     private static long Milliseconds(long timestamp) => timestamp * 1000 / Stopwatch.Frequency;
+
+    private static string Columns(SlotSample s) =>
+        string.Create(CultureInfo.InvariantCulture, $"{s.ColorShare:F3},{s.GreyShare:F3},{s.MeanHue:F0},{s.MeanSaturation:F3}");
 
     // 32-bit top-down BMP (negative height), which stores BGRA rows exactly as captured.
     private static void WriteBmp(string path, SlotCrop crop)

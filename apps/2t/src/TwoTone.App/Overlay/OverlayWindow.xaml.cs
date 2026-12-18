@@ -12,8 +12,7 @@ using static TwoTone.App.Native.NativeMethods;
 namespace TwoTone.App.Overlay;
 
 /// <summary>
-/// A transparent, click-through, always-on-top window over the game's client area. It never takes focus and never appears
-/// in a screen capture.
+/// A transparent, click-through, always-on-top window over the game's client area. It never takes focus.
 /// </summary>
 /// <remarks>
 /// Sizes are designed for a 1440 px tall game and scale with the client height, like the game's HUD does.
@@ -33,10 +32,22 @@ internal partial class OverlayWindow : Window
 
     private nint _handle;
     private GameGeometry? _placedOver;
+    private bool _hiddenFromCapture;
 
     public OverlayWindow()
     {
         InitializeComponent();
+    }
+
+    /// <summary>
+    /// Keeps the overlay out of screen captures. Only the monitor capture method needs it, since it would otherwise see the
+    /// boxes and the ring drawn over the slots. Window capture only sees the game, so there the overlay stays visible to
+    /// screenshots (Win+Shift+S), which bug reports rely on.
+    /// </summary>
+    public void SetHiddenFromCapture(bool hidden)
+    {
+        _hiddenFromCapture = hidden;
+        if (_handle != 0) SetWindowDisplayAffinity(_handle, hidden ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
     }
 
     public void PlaceOver(GameGeometry geometry)
@@ -79,8 +90,7 @@ internal partial class OverlayWindow : Window
         nint style = GetWindowLongPtr(_handle, GWL_EXSTYLE);
         SetWindowLongPtr(_handle, GWL_EXSTYLE, style | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
 
-        // The monitor capture method would otherwise see the cue and the ring drawn near the slots.
-        SetWindowDisplayAffinity(_handle, WDA_EXCLUDEFROMCAPTURE);
+        SetHiddenFromCapture(_hiddenFromCapture);
 
         ApplyDpi(VisualTreeHelper.GetDpi(this));
     }
@@ -215,7 +225,7 @@ internal partial class OverlayWindow : Window
 
         // The two slots are close together, so their labels stack above them on separate lines.
         label.FontSize = Math.Max(11, 13 * scale);
-        label.Text = $"{name}: {state} · color {sample.ColorShare:P0} · grey {sample.GreyShare:P0}";
+        label.Text = $"{name}: {state} · color {sample.ColorShare:P0} · grey {sample.GreyShare:P0} · avg hue {sample.MeanHue:0}° sat {sample.MeanSaturation:0.00}";
         Canvas.SetLeft(label, box.X);
         Canvas.SetTop(label, box.Y - line * label.FontSize * 1.7);
     }

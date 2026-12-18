@@ -3,7 +3,9 @@ namespace TwoTone.Core.Detection;
 /// <summary>
 /// The share of a slot box's pixels that match the slot's prompt color, and the share that match the grey of an unlit slot.
 /// </summary>
-public readonly record struct SlotSample(double ColorShare, double GreyShare);
+/// <param name="MeanHue">Hue of the average color of the box's bright pixels. Only shown for tuning (debug view, recorder).</param>
+/// <param name="MeanSaturation">Saturation of that average color.</param>
+public readonly record struct SlotSample(double ColorShare, double GreyShare, double MeanHue = 0, double MeanSaturation = 0);
 
 public static class SlotSampler
 {
@@ -16,6 +18,8 @@ public static class SlotSampler
         int total = 0;
         int colored = 0;
         int grey = 0;
+        int bright = 0;
+        long sumR = 0, sumG = 0, sumB = 0;
 
         for (int y = 0; y < height; y++)
         {
@@ -30,6 +34,11 @@ public static class SlotSampler
                 int max = Math.Max(r, Math.Max(g, b));
                 if (max / 255.0 <= thresholds.MinBrightness) continue;
 
+                bright++;
+                sumR += r;
+                sumG += g;
+                sumB += b;
+
                 int min = Math.Min(r, Math.Min(g, b));
                 double saturation = (max - min) / (double)max;
                 if (saturation < thresholds.GreyMaxSaturation) grey++;
@@ -37,7 +46,19 @@ public static class SlotSampler
             }
         }
 
-        return total == 0 ? default : new SlotSample(colored / (double)total, grey / (double)total);
+        if (total == 0) return default;
+
+        (double meanHue, double meanSaturation) = bright == 0
+            ? (0.0, 0.0)
+            : HueAndSaturation((int)(sumR / bright), (int)(sumG / bright), (int)(sumB / bright));
+        return new SlotSample(colored / (double)total, grey / (double)total, meanHue, meanSaturation);
+    }
+
+    private static (double Hue, double Saturation) HueAndSaturation(int r, int g, int b)
+    {
+        int max = Math.Max(r, Math.Max(g, b));
+        int min = Math.Min(r, Math.Min(g, b));
+        return (Hue(r, g, b, max, min), max == 0 ? 0 : (max - min) / (double)max);
     }
 
     private static bool MatchesPrompt(Combo color, double hue, double saturation, DetectionThresholds t) =>

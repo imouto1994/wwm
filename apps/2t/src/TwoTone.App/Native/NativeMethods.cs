@@ -55,6 +55,8 @@ internal static partial class NativeMethods
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOACTIVATE = 0x0010;
 
+    public const uint WDA_NONE = 0x00000000;
+
     /// <summary>Keeps a window out of every screen capture, including the app's own monitor capture.</summary>
     public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 

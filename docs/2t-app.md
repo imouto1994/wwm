@@ -92,6 +92,7 @@ Raw Input (Light / Heavy / Varied key presses) ───────────
 - Presses made while the HUD is hidden are ignored.
 - The cast time is the frame where the slot went dark, which is when the combo started.
 - No press: the prompt expired or was interrupted, unless Lethal shows it (only the opposite color lit up), in which case the opposite of the lit color was cast.
+- **One slot going dark while the other has been lit all along is a misread, not a cast**: a real cast darkens both slots, or hands Lethal over to the other slot, which then lit up less than 0.5 s ago. The pale cyan is the slot that gets misread; counting its flicker as a cast (often credited to the Heavy press that triggered the prompt) would make the app suggest red for a whole buff window.
 - An unknown stretch longer than 0.5 s ends the open prompt, so clicks made in a menu never count.
 - History is just the last cast and its time; the buff timer alone decides when it stops counting.
 
@@ -111,13 +112,13 @@ Why Instant retries: the game drops presses made during the trigger skill's anim
 
 ## 4. UI
 
-- **Overlay** over the game's client area: transparent, click-through, topmost, never focused, excluded from screen capture. Sizes scale with the client height (designed at 1440 px).
+- **Overlay** over the game's client area: transparent, click-through, topmost, never focused. It shows up in screenshots (Win+Shift+S) except with the "whole monitor" capture method, where it is excluded from capture so the app's own capture doesn't see the boxes and ring drawn over the slots. Sizes scale with the client height (designed at 1440 px).
   - The **cue** (top-left corner at 56% / 56% of the game area by default): a diamond in the pick's color, solid when the pick gets the bonus and hollow when it starts a new chain; LIGHT or HEAVY with the bound button; the combo name; a LETHAL chip when only one slot is lit; a bar and countdown for the waiting buff; and what to press in the current mode. With no prompt but a buff waiting, it shows WAITING with the timer.
   - A gold **ring** around the HUD slot of the pick (when that slot is lit).
   - The **mode indicator** (top right): "Mode 1: advisory", "Mode 2: on Mouse 4" or "Mode 2: instant" (amber), or "detection off". Its second line shows what Mode 2 last did or why it didn't press (e.g. "Mouse 4 pressed, but no Varied Combo prompt is lit", "Windows refused the input (SendInput error 5)"), and in the debug view the last button Raw Input saw. "Show the mode indicator" in Settings hides it, except while Mode 2 is on.
   - A short **notice** on the status line, e.g. when Mode 2 is requested before it's allowed.
   - A **status line** (top left) for problems: unsupported aspect ratio, capture failure.
-  - Debug: the two **detection boxes** with their state and shares.
+  - Debug: the two **detection boxes** with their state, shares, and the hue and saturation of each box's average bright color (also in the recorder's `readings.csv`), for tuning thresholds from a screenshot.
 - **Tray icon**: status tooltip, detection toggle, mode switch, settings, data folder, quit.
 - **Settings window** (stays open after Save, which applies the changes at once): buff window (5 / 8 s), chain starter, Light / Heavy / Varied key bindings (captured by pressing them, mouse side buttons included), hotkeys, Allow Mode 2 (with the Terms of Use warning), mode indicator, cue position and size, ring, detection boxes, capture method, debug recorder. Thresholds and slot coordinates are only in the JSON file.
 
